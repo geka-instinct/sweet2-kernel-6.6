@@ -205,8 +205,9 @@ static int fs16xx_hw_params(struct snd_pcm_substream *substream,
 			return -EINVAL;
 	}
 
-	/* Tables may be applied in startup, but DAPM/clock routing
-	 * and measured audio are not complete: no honest playback. */
+	/* DAPM power paths exist now, but clock routing is still
+	 * inherited, not measured, and no audio has been heard:
+	 * no honest playback yet. */
 	return -ENOSYS;
 }
 
@@ -237,29 +238,49 @@ static int fs16xx_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 
 static int fs16xx_fsm_apply(struct fs16xx *fs, u16 addr);
 
-static int fs16xx_startup(struct snd_pcm_substream *substream,
-			  struct snd_soc_dai *dai)
+/*
+ * DAPM owns power now: the Amp widget event applies this amp's
+ * .fsm tables and powers the chip on PRE_PMU, and powers it
+ * down on POST_PMD. Startup/shutdown no longer touch power, so
+ * an idle card leaves both amps off.
+ */
+static int fs16xx_dapm_event(struct snd_soc_dapm_widget *w,
+			     struct snd_kcontrol *kcontrol, int event)
 {
-	struct fs16xx *fs = snd_soc_component_get_drvdata(dai->component);
-	int ret = fs16xx_fsm_apply(fs, fs->addr);
+	struct snd_soc_component *component =
+		snd_soc_dapm_to_component(w->dapm);
+	struct fs16xx *fs = snd_soc_component_get_drvdata(component);
+	int ret;
 
-	if (ret)
-		return ret;
-	return fs16xx_power(fs, true);
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		ret = fs16xx_fsm_apply(fs, fs->addr);
+		if (ret)
+			return ret;
+		return fs16xx_power(fs, true);
+	case SND_SOC_DAPM_POST_PMD:
+		fs16xx_power(fs, false);
+		fs->tables_applied = false;
+		return 0;
+	default:
+		return 0;
+	}
 }
 
-static void fs16xx_shutdown(struct snd_pcm_substream *substream,
-			    struct snd_soc_dai *dai)
-{
-	struct fs16xx *fs = snd_soc_component_get_drvdata(dai->component);
+static const struct snd_soc_dapm_widget fs16xx_dapm_widgets[] = {
+	SND_SOC_DAPM_AIF_IN("AIF", "Playback", 0, SND_SOC_NOPM, 0, 0),
+	SND_SOC_DAPM_PGA_E("Amp", SND_SOC_NOPM, 0, 0, NULL, 0,
+			   fs16xx_dapm_event,
+			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+	SND_SOC_DAPM_OUTPUT("Speaker"),
+};
 
-	fs16xx_power(fs, false);
-	fs->tables_applied = false;
-}
+static const struct snd_soc_dapm_route fs16xx_dapm_routes[] = {
+	{ "Amp", NULL, "AIF" },
+	{ "Speaker", NULL, "Amp" },
+};
 
 static const struct snd_soc_dai_ops fs16xx_dai_ops = {
-	.startup = fs16xx_startup,
-	.shutdown = fs16xx_shutdown,
 	.hw_params = fs16xx_hw_params,
 	.mute_stream = fs16xx_mute,
 	.set_sysclk = fs16xx_set_sysclk,
@@ -284,7 +305,12 @@ static struct snd_soc_dai_driver fs16xx_dai = {
 
 static const struct snd_soc_component_driver fs16xx_component = {
 	.name = "fs16xx",
-	/* TODO: DAPM widgets/routes + controls with preset apply. */
+	.dapm_widgets = fs16xx_dapm_widgets,
+	.num_dapm_widgets = ARRAY_SIZE(fs16xx_dapm_widgets),
+	.dapm_routes = fs16xx_dapm_routes,
+	.num_dapm_routes = ARRAY_SIZE(fs16xx_dapm_routes),
+	/* No volume control yet: vendor max volume is unmeasured
+	 * on this speaker, so no gain control is exposed. */
 };
 
 /* Vendor checksum: CRC16 poly 0xA001, init 0, over the file
