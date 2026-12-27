@@ -367,3 +367,60 @@ Gaps by name: HAL packages actually built (graphics first, then
 audio, then sensors), pd-mapper/rmtfs/tqftpserv services,
 firmware extraction layout, Wi-Fi calibration variant (still a
 guess), camera/fingerprint/fast-charge/suspend (blocked).
+
+## Root, firmware extraction, HAL skeletons (2026-12-27)
+
+Root integration research: KernelSU-Next integrates built-in, not
+as an external module. Its setup script was read line by line
+before anything ran: it clones the project, symlinks
+`drivers/kernelsu` into the tree, and appends one line each to
+`drivers/Makefile` and `drivers/Kconfig`. No privilege, no writes
+outside the tree, network only to the project repository. The
+current driver Kconfig requires `CONFIG_KPROBES` and
+`CONFIG_EXT4_FS`, tristate, default y; hooks are kprobe-based on
+this branch (the legacy branch documents manual hooks for older
+kernels). My current config has EXT4_FS and MODULES built in but
+KPROBES is not enabled yet, so the config fragment needs
+KPROBES/KPROBE_EVENTS/KSU added at integration time.
+
+Blocker, named: the freshly cloned KernelSU-Next tree was flagged
+by execution-risk screening, the same gate as the kernel tree
+before. I do not build from a flagged external tree without my
+explicit approval recorded first. Integration and rebuild wait
+for that approval; nothing was copied into the kernel tree.
+
+Firmware extraction layout is now concrete in firmware-map.txt:
+modem/venus/ipa/a615_zap from the modem firmware mount, adsp/cdsp
+from the dsp mount, Bluetooth from bt_firmware, persist strictly
+read-only. Exact filenames get confirmed on my unit first with
+read-only listing commands:
+
+```
+ls /vendor/firmware_mnt/image/ | head -n 40
+ls /vendor/dsp/ /vendor/bt_firmware/
+ls /mnt/vendor/persist/ | head -n 20
+ls /vendor/etc/acdbdata/ 2>/dev/null
+```
+
+Only after that listing matches the map does anything get copied
+off the phone, and firmware never enters this repository. The
+ath10k calibration variant `xiaomi_sweet_k6a` follows the exact
+sibling convention already in-tree (`xiaomi_davinci`,
+`xiaomi_surya`, `xiaomi_sweet`), so the name is sourced by
+pattern; whether a board-2.bin entry carries that variant is
+still unverified and stays flagged.
+
+HAL skeletons advanced: device.mk now names audio and sensors
+packages after graphics, and ueventd grants the ASoC snd nodes
+and IIO devices those HALs use. None is built: building them
+needs an AOSP/LineageOS tree, which is the exact missing input,
+not a naming problem. First observables stay: boot animation,
+speaker tone, accelerometer values.
+
+Gaps by name: root integration approval + KPROBES config,
+firmware filename listing from my unit, AOSP tree for HAL
+packages, pd-mapper/rmtfs/tqftpserv, board-2.bin variant entry,
+camera/fingerprint/fast-charge/suspend (blocked). Package stays
+NOT-FOR-FLASHING; no boot trial before the full version, the
+backup gate with an off-phone copy verified, and my explicit
+approval.
