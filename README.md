@@ -6,7 +6,7 @@ Experimental mainline-based kernel fork for Redmi Note 12 Pro 4G (sweet2 / sweet
 
 ## Honest limits
 
-- This is a learning experiment, separate from the owner's current Android system.
+- This is a learning experiment, separate from my current Android system.
 - Full Android hardware support on 6.6 is **not** promised and, per the feasibility
   study in `docs/source-audit.md`, is not realistic as a personal project: camera,
   modem/IPA, fingerprint, display/GPU vendor stacks and WiFi are welded to
@@ -21,7 +21,7 @@ Experimental mainline-based kernel fork for Redmi Note 12 Pro 4G (sweet2 / sweet
 - Never write persist / EFS / modem partitions. Read-only inventory only.
 - No dtbo erase and no boot write before hash-verified backups and a written,
   step-by-step rollback plan.
-- The owner's current system stays untouched until backups and rollback are proven.
+- My current system stays untouched until backups and rollback are proven.
 - No non-free firmware is copied into this repository. Firmware is inventoried
   by name/hash only; redistribution terms must be checked before any inclusion.
 - Kernel source changes follow GPL obligations.
@@ -41,7 +41,7 @@ as root integration study, SCGKEG kept independent as networking acceptance test
 - `docs/compatibility.md` — device variants, partition generations, rollback gates
 - `docs/deep-audit.md` — repository deep audit 2026-12-27: reuse / port / blocked
 
-## Decision 2026-12-27 (owner)
+## Decision 2026-12-27
 
 Easiest modern kernel with the most support wins over strict 6.6. Target is the
 current sm7150-mainline default branch (`v7.2`, Makefile 7.1.0) that Android

@@ -1,6 +1,6 @@
 # Phase 1 build prep — 2026-12-27
 
-Owner decision: easiest modern kernel with most support, not strict 6.6.
+Decision: easiest modern kernel with most support, not strict 6.6.
 Repository name stays `sweet2-kernel-6.6`; version target moved.
 
 ## Target identified (live, 2026-12-27)
@@ -16,5 +16,5 @@ Missing: aarch64 cross-gcc, dtc, mkbootimg, pahole, flex, bison, bc (checked PAT
 Clang can cross-compile arm64 with LLVM=1 if lld present; verify before build.
 
 ## Gates
-No flashing, no phone writes. Backup gate + explicit new owner approval
+No flashing, no phone writes. Backup gate + explicit new approval from me
 required before any first-boot test. Build success != flashable.
