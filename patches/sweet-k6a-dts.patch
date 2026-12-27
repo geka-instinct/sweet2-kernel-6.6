@@ -12,10 +12,10 @@ index 237eba17e..32a0cea11 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7225-fairphone-fp4.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
 new file mode 100644
-index 000000000..33baff6b1
+index 000000000..d6d665361
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,339 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
@@ -29,22 +29,22 @@ index 000000000..33baff6b1
 + * been verified against this device's downstream FDT is marked TODO.
 + * Nothing here is boot-proven.
 + *
-+ * Read-only check on my unit (2026-12-27): ro.product.device is sweet2
-+ * and the downstream panel driver names my panel
-+ * "xiaomi k6 38 0e 0b fhd dsc video dsi panel". That is a different
-+ * downstream panel ID from the k6 38 0c 0a panel commonly reported on
-+ * sweet, and downstream sweet kernels added 38 0e 0b support separately,
-+ * so the inherited samsung,ams667yr01 node below is not confirmed to be
-+ * my panel. No public source found so far maps 38 0e 0b to a vendor or
-+ * driver IC; the downstream FDT is what settles it.
++ * Read-only checks on my unit (2026-12-27): ro.product.device is
++ * sweet2, model "SWEET", board-id <46 0>, Goodix gt9896 touch, and the
++ * downstream panel is "xiaomi k6 38 0e 0b fhd dsc video dsi panel".
++ * I compared this file against my unit's live downstream FDT: the
++ * reserved-memory values, touch node, panel reset/TE wiring and panel
++ * timings below match it. What the stock tree does not settle is
++ * marked TODO where it sits, mainly the panel vendor/IC identity.
 + */
 +
 +/dts-v1/;
 +
 +#include "sm7150-xiaomi-common.dtsi"
 +
-+/* TODO: reserved-memory layout inherited from sweet; verify
-+ * against the downstream FDT before any boot test. */
++/* Reserved-memory layout verified against my unit's downstream FDT
++ * (2026-12-27): adsp, tz/removed, wlan, npu, ipa fw/gsi and gpu regions
++ * all match the stock values exactly. */
 +/delete-node/ &wlan_msa_mem;
 +/delete-node/ &npu_mem;
 +/delete-node/ &ipa_fw_mem;
@@ -224,12 +224,11 @@ index 000000000..33baff6b1
 +	status = "okay";
 +
 +	touchscreen: goodix@5d {
-+		/* My unit's touch is Goodix, confirmed from downstream
-+	 * dmesg GTP resume/suspend/power lines (2026-12-27) — the
-+	 * supported of the two shipping variants. TODO: exact Goodix
-+	 * chip model not named in that output, so the gt9896
-+	 * compatible and wiring below stay inherited from sweet until
-+	 * the downstream FDT touch node is compared. */
++		/* Verified against my unit's downstream FDT (2026-12-27):
++	 * goodix,gt9896 at 0x5d on this bus, IRQ gpio9, reset gpio8,
++	 * vdd gpio90 — exactly the inherited wiring. The stock tree
++	 * also carries a focaltech node for the other touch variant;
++	 * my unit is the Goodix one. */
 +		compatible = "goodix,gt9896";
 +		reg = <0x5d>;
 +		interrupts-extended = <&tlmm 9 IRQ_TYPE_LEVEL_LOW>;
@@ -268,15 +267,24 @@ index 000000000..33baff6b1
 +};
 +
 +&panel {
-+	/* TODO: my unit's panel is identified downstream as
-+	 * "xiaomi k6 38 0e 0b fhd dsc video dsi panel" (FHD, DSC, video
-+	 * mode), a different panel ID from sweet's common k6 38 0c 0a.
-+	 * Whether that is this Samsung AMS667YR01 (2400x1080@120Hz,
-+	 * video mode, DSC-only in its mainline driver) or another
-+	 * variant is not determined yet; no source maps 38 0e 0b to a
-+	 * vendor/IC. Compatible inherited from sweet, unverified;
-+	 * do not trust its timings/commands for my panel until the
-+	 * downstream FDT panel node is compared. */
++	/* My unit's panel, from its downstream FDT (2026-12-27):
++	 * "xiaomi k6 38 0e 0b fhd dsc video dsi panel", 1080x2400,
++	 * 120 Hz (dfps list 120/60, porch-mode), hfp/hbp 120, hpw 28,
++	 * vbp 10, vfp 20, vpw 2 — the same timings the AMS667YR01
++	 * mainline driver carries. DSC 1.1, slice width 540 and
++	 * 8 bpc / 8 bpp also match that driver, but stock slice
++	 * height is 40 where the driver uses 20, and the stock init
++	 * sequence differs from the driver's (different unlock
++	 * register and extra commands, same 0x9e payload). Reset is
++	 * pm6150l gpio9 and TE is tlmm gpio10 in both trees; stock
++	 * ESD irq is tlmm gpio32, which this driver does not use.
++	 * TODO: vendor/IC identity still unproven — 38 0e 0b is a
++	 * different downstream ID from sweet's common 38 0c 0a and no
++	 * source maps it to a vendor. The compatible below is the
++	 * closest mainline match, not a confirmed identity; expect
++	 * a driver variant (slice height, init) before this lights
++	 * up. Stock supplies are vddio 1.9 V + vdda-3p3 3.0 V plus
++	 * PMIC lab/ibb; the fixed vsn/vsp below are inherited. */
 +	compatible = "samsung,ams667yr01";
 +
 +	vsn-supply = <&vreg_ibb>;
@@ -339,5 +347,11 @@ index 000000000..33baff6b1
 +};
 +
 +&wifi {
-+	qcom,ath10k-calibration-variant = "xiaomi_sweet_k6a" /* TODO: calibration variant unverified */;
++	/* TODO: calibration variant unverified. The stock tree has no
++	 * ath10k calibration reference at all (integrated modem WLAN),
++	 * so this name stays a naming-pattern guess. Stock firmware
++	 * names are bare (adsp, cdsp, modem, venus, npu, ipa_fws,
++	 * a615_zap); the paths in this file follow the mainline
++	 * convention and still need the extracted layout unified. */
++	qcom,ath10k-calibration-variant = "xiaomi_sweet_k6a";
 +};

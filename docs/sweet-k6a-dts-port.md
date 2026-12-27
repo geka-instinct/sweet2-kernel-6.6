@@ -32,11 +32,10 @@ model is `SWEET`, and `qcom,board-id` raw cells are 46, 0 — the same
 value sweet uses, now measured on this device instead of inherited, so
 the DTS carries `qcom,board-id = <46 0>`. The same run's kernel log
 shows Goodix GTP touch resume/suspend/power lines: my unit has the
-Goodix touch, the supported of the two shipping variants. The exact
-Goodix chip model is not named in that output, so the inherited
-`goodix,gt9896` compatible and wiring stay TODO until the downstream
-FDT touch node is compared. The live tree dump is saved on the phone
-as `/sdcard/device.dtb` (554,151 bytes), not yet copied off it.
+Goodix touch, the supported of the two shipping variants; the FDT
+comparison below then confirmed the exact chip and wiring. The live
+tree dump was saved on the phone as `/sdcard/device.dtb`
+(554,151 bytes) and copied off it for that comparison.
 
 What that settles and what it does not:
 
@@ -55,25 +54,60 @@ What that settles and what it does not:
   this mismatch risk, the measured board-id, and the confirmed Goodix
   touch.
 
+## Compared against my unit's live FDT (2026-12-27)
+
+I copied the live tree off the phone (554,151 bytes) and decompiled it
+locally. The raw dump and decompiled stock tree stay off this public
+repository; only the values and facts land here and in the DTS.
+
+What matches the inherited port exactly:
+
+- Touch: `goodix,gt9896` at `0x5d` on i2c7, IRQ gpio9, reset gpio8,
+  vdd gpio90. The stock tree also carries a focaltech node for the
+  other touch variant; my unit is the Goodix one.
+- Reserved memory: adsp, tz/removed, wlan, npu, ipa fw/gsi and gpu
+  regions are byte-for-byte the inherited values.
+- Panel wiring: reset on pm6150l gpio9, TE on tlmm gpio10.
+- Panel timings: 1080x2400 at 120 Hz (dfps 120/60 porch-mode),
+  hfp/hbp 120, hpw 28, vbp 10, vfp 20, vpw 2 — the same mode the
+  AMS667YR01 mainline driver carries. DSC 1.1, slice width 540,
+  8 bpc / 8 bpp also match.
+
+What differs, and matters:
+
+- Stock DSC slice height is 40; the AMS667YR01 driver uses 20.
+- The stock panel init sequence differs from that driver's: different
+  unlock register and extra commands, though the long `0x9e` payload
+  is the same. So the inherited compatible is the closest mainline
+  match, not a confirmed identity, and a driver variant (slice height
+  and init) is likely needed before this panel lights up. I am not
+  copying the stock command blobs into this repository.
+- Stock ESD irq is tlmm gpio32; the mainline driver does not use ESD.
+- Stock panel supplies are vddio 1.9 V and vdda-3p3 3.0 V plus PMIC
+  lab/ibb, where the port inherits fixed 6 V vsn/vsp regulators.
+- Stock firmware names are bare (`adsp`, `cdsp`, `modem`, `venus`,
+  `npu`, `ipa_fws`, `a615_zap`). The `qcom/sm7150/xiaomi/sweet_k6a/`
+  paths in the DTS are the mainline convention; the extracted layout
+  still has to be unified with them.
+- The stock tree has no ath10k calibration reference (integrated
+  modem WLAN), so `xiaomi_sweet_k6a` stays a naming-pattern guess.
+- Stock model/compatible are `SWEET` / `qcom,sdmmagpie-qrd` family;
+  the port keeps its own mainline naming. Stock-only machinery
+  (dispparam/HBM/doze command sets, Xiaomi touch game parameters,
+  cont-splash and dfps data regions) has no mainline carry-over and
+  is not ported.
+
 ## What is still unknown, marked TODO in the file
 
 This phone ships with two panel variants and two touch variants. Only
 the Goodix touch has a mainline driver today; the other touch has none.
-My panel's downstream name is now known (above) but its vendor/IC and
-its match to the inherited node are not; my touch is confirmed Goodix
-but the exact chip model is not, so the touch compatible/wiring stay
-inherited and marked TODO. Board-id is measured. Still unknown: the
-reserved-memory layout, the
-firmware names/layout, the GPIO/regulator wiring, and the ath10k
-calibration variant name (`xiaomi_sweet_k6a` is a guess at the naming
-pattern, not a verified value). None of these are claimed working.
-
-The live device tree dump (`/sys/firmware/fdt`, saved on the phone as
-`/sdcard/device.dtb`, 554,151 bytes) is the file that settles most of
-the rest in one read once copied off the phone: the exact panel node
-and its properties, the exact Goodix chip and touch wiring, the
-reserved-memory layout, and the firmware/calibration names the
-downstream tree actually uses. No partition is written for that.
+Board-id, touch chip and wiring, reserved-memory layout and panel
+timings are now measured from my own unit (above). Still unknown: the
+panel vendor/IC identity and whether the AMS667YR01 driver with a
+slice-height/init variant actually drives it, the firmware file
+layout behind the mainline-style paths, the panel supply modelling,
+and the ath10k calibration variant name. None of these are claimed
+working, and nothing here is boot-proven.
 
 ## Build result
 
@@ -96,7 +130,7 @@ make O=out ARCH=arm64 LLVM=1 Image dtbs
 
 This is a compiling device tree, not a booting one. Nothing is flashed,
 the phone is untouched, and panel/touch are not claimed to work. Next
-steps, in order: compare the downstream FDT panel/touch nodes,
-board-id and reserved-memory layout against this file, correct the
-TODO nodes from those real values, and only then think about a first
-boot test behind the backup gate.
+steps, in order: extract the firmware layout from my own device and
+unify the names, prepare the panel driver variant the FDT comparison
+points at, finish the backup gate, and only then think about a first
+boot test behind it.
