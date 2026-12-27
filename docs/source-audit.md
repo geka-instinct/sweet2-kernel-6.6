@@ -48,3 +48,11 @@ are decoupled here.
 Output of the audit: exactly which files are reused, which drivers must be
 ported or rewritten, and which parts are irreplaceable. Only then is a parent
 base chosen.
+
+## Deep audit completed 2026-12-27
+
+See `docs/deep-audit.md`. Corrections to earlier assumptions: no sweet_k6a
+DTS exists upstream (port-from-sweet required); LineageOS mi7150-mainline
+supports davinci only and targets kernel v7.2, not 6.6; firmware repo has
+no license and 2024 blobs; strict-6.6 Android = ACK monolithic + backport,
+not recommended vs v7.2 experiment track.

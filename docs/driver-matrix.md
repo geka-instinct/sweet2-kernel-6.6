@@ -23,3 +23,14 @@ exists), blocked (no Android-usable path known). Update only with evidence.
 
 Rule: no subsystem is claimed supported for this device without a real-device
 test recorded with date and build hash.
+
+## Deep-audit updates 2026-12-27
+
+- Touch: Goodix GTX8 only; non-Goodix sweet_k6a variant = no driver.
+- Charging: PMIC SMB2+QG basic only; LN8000/BQ2597x fast-charge blocked.
+- Camera: CAMSS core present, no sweet-class sensor nodes — unimplemented.
+- IPA: upstream basic transport only, no tethering offload — good for
+  SCGKEG tc enforcement both directions, bad for throughput/battery.
+- Sensors identified from firmware config names: ICM-4x6xx, BU27030,
+  QMC6308, SX932x.
+- Android: SELinux permissive, suspend off in LineageOS mainline pattern.

@@ -39,3 +39,4 @@ as root integration study, SCGKEG kept independent as networking acceptance test
 - `docs/source-audit.md` — feasibility verdict and source inventory plan
 - `docs/driver-matrix.md` — per-subsystem status: proven / plausible / blocked
 - `docs/compatibility.md` — device variants, partition generations, rollback gates
+- `docs/deep-audit.md` — repository deep audit 2026-12-27: reuse / port / blocked

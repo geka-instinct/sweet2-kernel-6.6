@@ -38,3 +38,12 @@ WCNSS overlay module on the owner's Android must not be disabled.
    criteria, and rollback proven on paper. Boot success without successful
    rollback to Android with working WiFi counts as phase failure.
 4. Basics one by one; camera/modem/fingerprint last, low expectations.
+
+## Deep-audit updates 2026-12-27
+
+- No upstream sweet_k6a DTS/Android target: first boot needs a new DTS
+  cloned from sweet plus panel/touch variant identification of this unit.
+- Firmware path conventions conflict (sweet DTS `qcom/sm7150/xiaomi/sweet/`
+  vs firmware repo `qcom/sm7150/sweet_k6a/`): unify before packaging.
+- Firmware blobs in the public repo are 2024/OS1.0.5.0 and unlicensed:
+  re-extract from own device, never redistribute from that repo.
