@@ -52,3 +52,27 @@ on top of verified head `83fcf17d`.
   `docs/fast-charge-fingerprint-prep.md` (standard
   power-supply writes, engage/disengage order,
   fail-closed; service itself waits on the Android tree).
+- Main camera sensor integration gate (2026-12-27 night, local):
+  s5khm2 skeleton wired into the tree
+  (drivers/media/i2c/s5khm2.c, VIDEO_S5KHM2 Kconfig/Makefile,
+  CONFIG_VIDEO_S5KHM2=y in configs/sweet-k6a.config), streaming
+  still refuses with -EOPNOTSUPP and that exact error string is
+  verified inside the built Image; probe/power/stream symbols
+  verified in System.map. Full rebuild clean, zero warnings,
+  Image 48,417,280 bytes sha256
+  b0bf453ae827dfa33465fa3461cc4109215317c73c78b2ed9e452804a83cfd54,
+  DTB unchanged 93,768 bytes. Final .config: S5KHM2/CAMSS/
+  FS16XX/KSU/BQ25980 all =y, ARM64_MTE now off as the fragment
+  intends (the earlier flip is gone; that flip-off is what made
+  this a near-full rebuild). No DTS camera node yet: I2C
+  address and lane count are still unmeasured, so the built-in
+  driver probes nothing until they are. Two stale-generated-file
+  traps hit and fixed on the way: empty vdso-offsets.h from an
+  earlier tool-missing build, and bc/llvm tools needing the
+  hosttools PATH.
+- `docs/android-tree-input.md` — smallest realistic Android
+  tree input re-measured tonight: 137 GB free, 7.8 GB RAM,
+  4 cores; partial clone saves about 30% and still does not
+  fit a 250-400 GB tree; smallest inputs are sibling build
+  environment HAL-only, or shallow partial sync on bigger
+  storage. No sync started.

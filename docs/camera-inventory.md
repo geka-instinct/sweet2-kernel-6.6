@@ -84,7 +84,7 @@ Sensor I2C addresses, lane counts and link frequencies per
 sensor, from the downstream board configuration or by probing
 once a driver skeleton exists. Identity measurement is done.
 
-## Main sensor skeleton (local, unpushed)
+## Main sensor skeleton (integrated locally 2026-12-27 night)
 
 No published S5KHM2 register table exists in downstream kernel
 source: Qualcomm settings live in the closed sensormodule binary,
@@ -95,7 +95,12 @@ reset GPIO26, MCLK GPIO15 at 19.2 MHz, chip-ID read at register
 0x0000 logged against the s5khm2sp candidate 0x1ad2 without
 enforcing it, binned 4000x3000 preview format shape, and streaming
 refused with `-EOPNOTSUPP` until a real mode table is extracted
-from the unit's sensormodule data and validated. Build-checked
-clean against the 7.1 tree as a module object; tree restored
-afterwards. Next: extract the mode table, then I2C address/lanes
+from the unit's sensormodule data and validated. Integrated into
+the tree 2026-12-27 night: `drivers/media/i2c/s5khm2.c`,
+`CONFIG_VIDEO_S5KHM2=y` built in via the device fragment (the
+package ships no modules), Kconfig selects CCI/fwnode like the
+other Samsung sensors. No camera node in the board DTS yet, on
+purpose: the node needs a measured I2C address and lane count,
+so the driver is built in but probes nothing until those are
+measured. Next: extract the mode table, then I2C address/lanes
 measurement, then raw capture proof.
