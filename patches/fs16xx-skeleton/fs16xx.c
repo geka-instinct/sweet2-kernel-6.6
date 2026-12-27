@@ -303,14 +303,24 @@ static struct snd_soc_dai_driver fs16xx_dai = {
 	.ops = &fs16xx_dai_ops,
 };
 
+/* Volume field from the vendor register header: AUDIOCTRL
+ * (0x06) VOL at pos 8, len 8. Its scale/direction and the
+ * safe maximum on this speaker are unmeasured, so the
+ * control is capped at a quarter of the field (64/255) and
+ * nothing writes it at probe: the fsm tables' own value
+ * stands until a measured level replaces the cap. */
+static const struct snd_kcontrol_new fs16xx_controls[] = {
+	SOC_SINGLE("Speaker Volume", FS16XX_AUDIOCTRL_REG, 8, 64, 0),
+};
+
 static const struct snd_soc_component_driver fs16xx_component = {
 	.name = "fs16xx",
+	.controls = fs16xx_controls,
+	.num_controls = ARRAY_SIZE(fs16xx_controls),
 	.dapm_widgets = fs16xx_dapm_widgets,
 	.num_dapm_widgets = ARRAY_SIZE(fs16xx_dapm_widgets),
 	.dapm_routes = fs16xx_dapm_routes,
 	.num_dapm_routes = ARRAY_SIZE(fs16xx_dapm_routes),
-	/* No volume control yet: vendor max volume is unmeasured
-	 * on this speaker, so no gain control is exposed. */
 };
 
 /* Vendor checksum: CRC16 poly 0xA001, init 0, over the file

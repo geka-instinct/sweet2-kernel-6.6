@@ -1,0 +1,189 @@
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index 6b601a4b8..90a0431b9 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -116,6 +116,12 @@ enum qcom_scm_qseecom_tz_cmd_app {
+ 	QSEECOM_TZ_CMD_APP_LOOKUP		= 3,
+ };
+ 
++enum qcom_scm_qseecom_tz_cmd_app_mgr {
++	QSEECOM_TZ_CMD_APP_START		= 1,
++	QSEECOM_TZ_CMD_APP_SHUTDOWN		= 2,
++	QSEECOM_TZ_CMD_SERVICES_IMAGE_LOAD	= 7,
++};
++
+ enum qcom_scm_qseecom_tz_cmd_info {
+ 	QSEECOM_TZ_CMD_INFO_VERSION		= 3,
+ };
+@@ -2282,6 +2288,130 @@ int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
+ }
+ EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_send);
+ 
++/*
++ * Shared APP_START / SERVICES_IMAGE_LOAD image call. The image must
++ * already be staged in memory QSEE can read (the caller bridges the
++ * whole reserved region, because QSEE reads past the image end).
++ * QTEE reads the image address as a 32-bit value even under the
++ * 64-bit SMC calling convention, so an image at or above 4 GiB would
++ * be truncated into a wrong address; reject it here instead.
++ */
++static int qcom_scm_qseecom_image_call(u32 cmd, phys_addr_t image,
++				       size_t mdt_len, size_t img_len,
++				       struct qcom_scm_qseecom_resp *res)
++{
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	if (!img_len || mdt_len > img_len)
++		return -EINVAL;
++	if (image >= SZ_4G || img_len > SZ_4G - image)
++		return -EINVAL;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = cmd;
++	desc.arginfo = QCOM_SCM_ARGS(3);
++	desc.args[0] = mdt_len;
++	desc.args[1] = img_len;
++	desc.args[2] = image;
++
++	status = qcom_scm_qseecom_call(&desc, res);
++	if (status)
++		return status;
++
++	if (res->result != QSEECOM_RESULT_SUCCESS)
++		return -EIO;
++
++	return 0;
++}
++
++/**
++ * qcom_scm_qseecom_app_start() - Load and start a QSEE application.
++ * @image:   Physical address of the staged image.
++ * @mdt_len: Length of the .mdt metadata at the start of @image for a
++ *           split image, or zero for a single-file image.
++ * @img_len: Total length of the image in bytes.
++ * @app_id:  ID assigned to the loaded application (output).
++ *
++ * Return: Zero on success, nonzero on failure.
++ */
++int qcom_scm_qseecom_app_start(phys_addr_t image, size_t mdt_len,
++			       size_t img_len, u32 *app_id)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	int status;
++
++	if (!app_id)
++		return -EINVAL;
++
++	status = qcom_scm_qseecom_image_call(QSEECOM_TZ_CMD_APP_START, image,
++					     mdt_len, img_len, &res);
++	if (status)
++		return status;
++
++	if (res.resp_type != QSEECOM_SCM_RES_APP_ID)
++		return -EIO;
++
++	*app_id = res.data;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_start);
++
++/**
++ * qcom_scm_qseecom_app_shutdown() - Stop and unload a QSEE application.
++ * @app_id: ID of the application to shut down.
++ *
++ * Releases the application's secure-world memory and name; without
++ * this an application can only be loaded once per boot.
++ *
++ * Return: Zero on success, nonzero on failure.
++ */
++int qcom_scm_qseecom_app_shutdown(u32 app_id)
++{
++	struct qcom_scm_desc desc = {};
++	struct qcom_scm_qseecom_resp res = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = QSEECOM_TZ_CMD_APP_SHUTDOWN;
++	desc.arginfo = QCOM_SCM_ARGS(1);
++	desc.args[0] = app_id;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	if (status)
++		return status;
++
++	if (res.result != QSEECOM_RESULT_SUCCESS)
++		return -EIO;
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_shutdown);
++
++/**
++ * qcom_scm_qseecom_services_image_load() - Load a QSEE services image.
++ * @image:   Physical address of the staged image.
++ * @mdt_len: Length of the .mdt metadata at the start of @image for a
++ *           split image, or zero for a single-file image.
++ * @img_len: Total length of the image in bytes.
++ *
++ * Loads a services image such as cmnlib64. On boards where UEFI has
++ * already loaded it this must not be called again.
++ *
++ * Return: Zero on success, nonzero on failure.
++ */
++int qcom_scm_qseecom_services_image_load(phys_addr_t image, size_t mdt_len,
++					 size_t img_len)
++{
++	struct qcom_scm_qseecom_resp res = {};
++
++	return qcom_scm_qseecom_image_call(QSEECOM_TZ_CMD_SERVICES_IMAGE_LOAD,
++					   image, mdt_len, img_len, &res);
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_services_image_load);
++
+ /*
+  * We do not yet support re-entrant calls via the qseecom interface. To prevent
+  + any potential issues with this, only allow validated machines for now.
+diff --git a/include/linux/firmware/qcom/qcom_scm.h b/include/linux/firmware/qcom/qcom_scm.h
+index 5747bd191..3eb2c7a62 100644
+--- a/include/linux/firmware/qcom/qcom_scm.h
++++ b/include/linux/firmware/qcom/qcom_scm.h
+@@ -172,6 +172,11 @@ int qcom_scm_shm_bridge_delete(u64 handle);
+ int qcom_scm_qseecom_app_get_id(const char *app_name, u32 *app_id);
+ int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
+ 			      void *rsp, size_t rsp_size);
++int qcom_scm_qseecom_app_start(phys_addr_t image, size_t mdt_len,
++			       size_t img_len, u32 *app_id);
++int qcom_scm_qseecom_app_shutdown(u32 app_id);
++int qcom_scm_qseecom_services_image_load(phys_addr_t image, size_t mdt_len,
++					 size_t img_len);
+ 
+ #else /* CONFIG_QCOM_QSEECOM */
+ 
+@@ -187,6 +192,24 @@ static inline int qcom_scm_qseecom_app_send(u32 app_id,
+ 	return -EINVAL;
+ }
+ 
++static inline int qcom_scm_qseecom_app_start(phys_addr_t image, size_t mdt_len,
++					     size_t img_len, u32 *app_id)
++{
++	return -EINVAL;
++}
++
++static inline int qcom_scm_qseecom_app_shutdown(u32 app_id)
++{
++	return -EINVAL;
++}
++
++static inline int qcom_scm_qseecom_services_image_load(phys_addr_t image,
++						       size_t mdt_len,
++						       size_t img_len)
++{
++	return -EINVAL;
++}
++
+ #endif /* CONFIG_QCOM_QSEECOM */
+ 
+ int qcom_scm_qtee_invoke_smc(phys_addr_t inbuf, size_t inbuf_size,

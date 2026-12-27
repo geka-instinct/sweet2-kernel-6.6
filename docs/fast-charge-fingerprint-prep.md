@@ -345,3 +345,157 @@ in the property format, and the qcom_scm app-start calls
 are still absent from my tree. Enabling waits on those
 plus a finger enrolling and unlocking on the device.
 Nothing pushed or flashed.
+
+## Charge-pump policy (2026-12-27, local, unpushed)
+
+Policy now exists as `patches/charge-policy/charge-pump-policy.sh`,
+standard power-supply properties only, fail-closed on any missing
+property: pumps engage only when a source is online, the battery
+reports Charging and Good health, bus voltage is a negotiated
+high voltage (>= 8.5 V, never plain 5 V), capacity is below the
+80% taper zone, and temperature is within 15-40 C. Mock-tested
+against six cases (fast source on; 5 V, hot, taper, unplugged and
+bad health all off with named reasons). Wiring it to actually
+toggle the pumps waits on the Android tree service that will own
+it; success stays measured current/temperature against stock.
+
+## Supply and reserved memory measured from stock tree (2026-12-27, local, unpushed)
+
+Re-read my stock tree for the two binding-required properties
+that were still called unmeasured. Result, split honestly:
+
+- **Reserved memory: measured, both sides.** Stock carries
+  `qseecom_region@9e400000`, `shared-dma-pool`, `no-map`,
+  `reg = <0x0 0x9e400000 0x0 0x1400000>` (20 MiB), and the
+  stock `qseecom@86d00000` node points its `memory-region`
+  at exactly that region. My modern `sm7150.dtsi` already
+  describes the identical region as `qseecom_mem` at the same
+  address and size. So the fingerprint node now carries
+  `memory-region = <&qseecom_mem>;` — a measured value, not
+  an invented `fpc_ta_mem` carve-out like the alioth example.
+- **cmnlib64: no second firmware-name entry.** Stock qseecom
+  carries `qcom,commonlib64-loaded-by-uefi`, i.e. the common
+  library is already loaded by UEFI before Linux. The binding's
+  optional second `firmware-name` entry (services image) is
+  therefore omitted on my unit; loading it again would be
+  wrong. `firmware-name = "fpcswt"` stays the only entry.
+- **vdd supply: still unmeasured, and stock says why.** The
+  stock `fingerprint_fpc` node has no supply property at all,
+  so downstream never switches the sensor rail from Linux —
+  it is an always-on rail as far as the tree describes. The
+  binding requires `vdd-supply`; the alioth example uses a
+  3.3 V LDO, but copying that rail name to my board would be
+  invention. Measurement that settles it, read-only on the
+  running system: `cat /sys/kernel/debug/regulator/regulator_summary`
+  and look for the rail whose consumer or voltage matches a
+  fingerprint sensor, cross-checked against
+  `ls /sys/class/regulator/`. Until then the node stays
+  disabled with no supply written as fact.
+- **TEE start interface: researched, exact shape known.**
+  Patch 1/4 of the published series adds
+  `qcom_scm_qseecom_app_start(image_pa, mdt_len, img_len,
+  &app_id)`, `_app_shutdown(app_id)` and
+  `_services_image_load(...)` over the app-manager SCM service
+  (owner QSEE_OS, cmds start=1, shutdown=2, services=7).
+  My tree has only `app_get_id`/`app_send`, so TA loading
+  cannot work until those three calls land — they are small,
+  self-contained, and the next code step. The driver loads
+  the split image by concatenating `.mdt` + `.bNN` segments
+  (phnum-driven), bridges the whole reserved region because
+  QSEE reads past the image end, and loads on first open.
+
+Applied locally: DTS fingerprint node (both copies, identical)
+gained `memory-region = <&qseecom_mem>;` and the comment now
+records the measurement and the cmnlib64 reasoning. Rebuilt
+DTB 93,768 bytes; verified in the compiled DTB: fingerprint
+node present, `memory-region` phandle present, still
+`status = "disabled"`. Nothing pushed or flashed; enabling
+still waits on the vdd measurement, the scm app-start calls,
+the HAL, and a finger enrolling and unlocking.
+
+## TEE start functions implemented locally (2026-12-27, unpushed)
+
+The three missing app-manager calls now exist in my local 7.1
+tree, implemented from the published interface (patch 1/4 of
+the FPC1540 series: owner QSEE_OS, service APP_MGR, cmds
+start=1, shutdown=2, services=7, image-call args
+mdt_len/img_len/image) plus the below-4-GiB image guard from
+the independent RFC series, because QTEE reads the image
+address as 32-bit even under the 64-bit SMC convention:
+`qcom_scm_qseecom_app_start`, `_app_shutdown` and
+`_services_image_load`, with header declarations and
+disabled-config stubs. Validation rejects empty images,
+mdt_len > img_len, and any image crossing 4 GiB before the
+SMC is issued. Build-checked: `qcom_scm.o` compiles clean
+with `CONFIG_QCOM_QSEECOM=y` and all three symbols are
+exported in the object. Saved as
+`patches/qseecom-app-start.patch` for the push queue; the
+tree keeps the change locally. This is interface only: no TA
+has been loaded, the fingerprint node stays disabled until
+the vdd measurement and the HAL, and cmnlib64 must not be
+loaded again on my unit because UEFI already loaded it.
+Success stays a finger enrolling and unlocking.
+
+## Firmware extraction script (2026-12-27, local, unpushed)
+
+`patches/firmware-extract/extract-firmware.py`: dry-run by
+default, `--apply` to write. Input is a directory copied
+read-only from my unit; it hashes every measured file
+(SHA-256 into a local MANIFEST.json), reconstructs the
+remoteproc split images (adsp/cdsp/modem/venus) into single
+`.mbn` files by placing each `.bNN` segment at its program
+header's p_offset -- reconstruction, not concatenation --
+copies QSEE TA sets whole and unjoined, and copies the loose
+measured files (wlanmdsp, widevine, bd_k6agl board
+calibration, fs1815.fsm, Bluetooth pairs). Missing measured
+names are reported by name and fail the run. Tested on
+synthetic split files: dry run wrote nothing, apply joined
+at the right offsets with matching hashes. No firmware has
+been extracted yet and none is published; persist/EFS is
+never an input.
+
+## Charge-pump policy wiring design (2026-12-27, local, unpushed)
+
+The policy script decides; this is how its decision reaches
+the pumps, designed against the in-tree driver's real
+writable interface (read 2026-12-27, not assumed):
+
+- `bq25980_set_charger_property()` accepts writes to
+  `status` (maps to the CHG_EN bit via
+  `bq25980_set_chg_en()`), `input_current_limit`,
+  `input_voltage_limit`, `constant_charge_current`,
+  `constant_charge_voltage` and `charge_type` (bypass).
+  So no new kernel ABI is needed: the userspace service
+  from the Android tree owns the policy loop and writes
+  standard power-supply properties only.
+- Service loop: poll the decision inputs (usb online,
+  voltage_now, battery capacity/temp/health/status) on
+  power-supply uevents plus a slow timer; run the same
+  fail-closed decision as `charge-pump-policy.sh`.
+- Engage order, both pumps or neither: write the
+  conservative limits first (`input_current_limit` 2 A,
+  `constant_charge_current` 4 A, matching the verified
+  DTS/driver defaults), read them back, then write
+  `status` = Charging to slave and master. Any write or
+  readback failure writes `status` = Not charging to
+  both and latches off until the source is replugged.
+- Disengage is the reverse and unconditional: any
+  decision change to off, any fault in pump `health`,
+  service exit, or suspend entry writes Not charging to
+  both pumps first, before anything else. The pumps are
+  never left enabled by a dead service: the service
+  holds them on only while it is alive and re-asserting,
+  and the watchdog/fault path in the driver remains the
+  hardware backstop.
+- The main charger keeps owning taper, termination and
+  the battery profile; the pumps only add current inside
+  the policy window (negotiated >= 8.5 V, capacity < 80%,
+  15-40 C, health Good). Plain 5 V never engages them.
+- Proof stays measured: bus/battery current and skin
+  temperature against stock at the same source, capacity
+  and ambient; a policy that merely toggles CHG_EN is
+  not fast charging until those numbers say so.
+
+Not done: the service itself (needs the Android tree),
+SELinux domain for its sysfs writes, and any on-device
+current measurement. Nothing pushed or flashed.

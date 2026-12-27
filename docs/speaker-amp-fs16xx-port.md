@@ -362,3 +362,29 @@ AIF إلى Amp إلى Speaker. حدث PRE_PMU بيطبق جداول
 من غير تحذيرات، وبعدين رجّعت الشجرة لحالتها بالتحقق.
 `hw_params` لسه بيرجع `-ENOSYS`: توجيه الساعة موروث
 مش مقاس، ومفيش صوت اتسمع، فمفيش ادعاء تشغيل.
+
+## Volume control, conservative cap (2026-12-27, local, unpushed)
+
+The vendor register header names the volume field: AUDIOCTRL
+(0x06), VOL pos 8 len 8. Scale/direction and safe maximum on
+this speaker are unmeasured, so the driver now exposes a
+"Speaker Volume" control capped at a quarter of the field
+(64/255) and writes nothing at probe; the fsm tables' own value
+stands until a measured level replaces the cap. Build-checked
+clean as a single object against the 7.1 tree, tree restored.
+
+## Integrated into the tree (2026-12-27 night, local, unpushed)
+
+The driver is no longer a temporary skeleton wired in for
+one compile: `fs16xx.c` lives in `sound/soc/codecs/` with
+`CONFIG_SND_SOC_FS16XX=y` built-in (package ships no
+modules), the sm8250 multi-codec format patch is applied,
+and a full Image + DTB rebuild finished with zero
+warnings (Image 48,417,280 bytes, DTB 93,768 bytes; both
+amp nodes verified in the compiled DTB). Integration
+exposed two silent config defects, both fixed in the
+fragment: a later `CONFIG_SND_SOC_SM8250=n` line was
+overriding the machine driver, and `CONFIG_QCOM_APR=m`
+capped it at =m through its depends. Sound is still not
+proven: playback remains an explicit error, clock routing
+is inherited, and the safe volume ceiling is unmeasured.
