@@ -324,3 +324,46 @@ no open replacement; Wi-Fi remains the biggest risk. Nothing here
 changes the gates: no boot trial before the full version exists,
 the backup gate passes with an off-phone copy verified, and I
 approve explicitly.
+
+## Super layout measured + graphics HAL skeleton (2026-12-27)
+
+I ran the read-only inventory on my unit. Dynamic partitions are
+on, group `qti_dynamic_partitions`, super 9,126,805,504 B, group
+maximum 9,122,611,200 B. The logical partitions, all readonly
+ext4 and mounted, with sizes computed from lpdump sectors:
+system 1,184,624,640 B, vendor 1,088,413,696 B, product
+2,571,268,096 B, odm 1,851,392 B, system_ext 1,078,075,392 B.
+Mounts also show the firmware partitions as installed:
+firmware_mnt (modem, vfat), dsp (ext4), bt_firmware (vfat), and
+persist mounted at /mnt/vendor/persist. APEX dm devices are
+present as expected on Android 17.
+
+The fstab and BoardConfig now carry these measured values: the
+five logical entries are active first-stage mounts instead of
+commented placeholders, the super/group sizes are recorded, and
+the firmware mounts match my unit. Route B still builds its own
+contents for those partitions; the measured layout fixes names,
+sizes and filesystems so nothing is guessed. Persist stays
+read-only use only and is never written by this project.
+
+First open-HAL step (graphics, first in dependency order): the
+ueventd skeleton no longer lists downstream /dev/kgsl-3d0 and
+/dev/ion, which do not exist on the modern kernel; it grants the
+DRM card/render nodes and dma-heap that Mesa freedreno/minigbm
+use, and device.mk names the allocator/composer/Mesa packages
+from the sibling pattern. None of those packages is built in
+this tree yet. First observable remains boot animation reaching
+the panel once a userspace exists.
+
+Rebuilt candidate boot image with the measured fstab: same
+38,060,032 B total (ramdisk grew, page alignment absorbed it),
+fits the 128 MiB boot partition, sha256
+`d01b61969d8a6bbef3023264c119504fa16bb9891ec23e09fb920fbe6d0d14fc`.
+Still NOT-FOR-FLASHING: skeleton ramdisk, no full userspace, no
+boot trial before the full version, the backup gate with an
+off-phone copy verified, and my explicit approval.
+
+Gaps by name: HAL packages actually built (graphics first, then
+audio, then sensors), pd-mapper/rmtfs/tqftpserv services,
+firmware extraction layout, Wi-Fi calibration variant (still a
+guess), camera/fingerprint/fast-charge/suspend (blocked).
