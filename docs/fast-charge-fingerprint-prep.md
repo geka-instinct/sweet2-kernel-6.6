@@ -200,3 +200,148 @@ unchanged. The Image was not rebuilt -- a DTS-only change does not
 touch it -- and stays 43,561,472 bytes. Still nothing pushed,
 nothing flashed, no device proof claimed; the push still waits for
 my approval card when I am present.
+
+## FPC1540 QSEE driver audit and skeleton (2026-12-27)
+
+The modern driver now exists as a published series, read
+textually only (no external script executed): "[PATCH 0/4] Add
+FPC1540 fingerprint sensor support through QSEE" (Armandas
+Kvietkus, 2026-11-24, linux-arm-msm). Patch 4/4 is
+`drivers/misc/fpc1540-tee.c` (512 lines, GPL-2.0-only) plus a
+20-line uapi header (ioctls POWER/RESET/CMD/IRQ_CLEAR, magic
+0xBB) exposing `/dev/fpc_tee`; patch 3/4 is the binding
+`fpc,fpc1540-tee.yaml` (74 lines); patch 1/4 adds
+`qcom_scm_qseecom_app_start` / `_app_shutdown` /
+`_services_image_load` to qcom_scm (83 + 23 lines).
+
+The shape matches my stock tree exactly, which settles the
+earlier bus question: the sensor sits on a QUP serial engine
+owned by the secure world, a QSEE trusted application drives
+it, and Linux only powers/resets it, takes the finger
+interrupt (poll/read, handler ignores edges where the line is
+already low), loads the TA on first open (split `.mdt`/`.bNN`
+image, optional cmnlib64 services image first), and passes
+64-byte command messages with a tzmem bulk buffer. That is
+why stock `fingerprint_fpc` has no bus, no `reg`, no supplies.
+No SPI bus is invented; se0/CS0 stays an unproven candidate
+that this design does not need.
+
+Gaps before anything can run on my unit, none papered over:
+
+- Chip identity: my stock compatible is `fpc,fpc1020`; the
+  published driver targets the FPC1540. Same TA family is
+  plausible, not proven, until the TA from my own firmware
+  files is identified.
+- Binding-required properties I cannot measure yet:
+  `firmware-name` (TA + cmnlib64 paths, pending my firmware),
+  `vdd-supply` (stock names none), and `memory-region` (a
+  reserved region bridged whole to QSEE because QSEE reads
+  past the image end; no dedicated region in my stock tree).
+- My 7.1 tree has `qcom_scm_qseecom_app_get_id`/`_app_send`
+  and `CONFIG_QCOM_QSEECOM=y` + tzmem shmbridge already, but
+  not patch 1/4's app-start/shutdown/services-load calls, so
+  TA loading cannot work until those land.
+- Polarity/edge: stock gpio flags are 0 (active-high) and
+  interrupt type 0 (unspecified); the series' alioth example
+  uses `GPIO_ACTIVE_LOW` reset and `IRQ_TYPE_EDGE_RISING`.
+  My node follows the measured flags; edge-rising is
+  driver-derived, not measured.
+- Userspace: enrollment still needs the TA plus an Android
+  fingerprint HAL speaking this ioctl protocol; the kernel
+  side alone enrolls nothing.
+
+Applied locally, nothing pushed or flashed: a skeleton at
+`patches/fpc1540-skeleton/fpc1540-tee.c` (163 lines) that
+parses the measured pins, logs the missing pieces, and fails
+probe with `-ENOSYS` rather than pretending; it compile-checks
+clean as `drivers/misc/fpc1540-tee.o` against the local 7.1
+tree (temporary copy removed afterwards, no config enabled).
+DTS node added to both DTS copies (tree and port, kept
+identical) with only measured values -- compatible
+`fpc,fpc1540-tee`, reset gpio58 active-high, irq gpio57
+active-high/edge-rising -- and `status = "disabled"` until
+firmware-name, vdd and memory-region are measured. Rebuilt
+DTB 93,696 bytes (was 93,542); verified in the compiled DTB:
+reset 0x3a (58), irq 0x39 (57), disabled. Image untouched.
+Next step waits on my firmware files (TA identity/names),
+then patch 1/4's scm calls, then a device enrollment test --
+success is a finger enrolling and unlocking, not a probing
+driver.
+
+## Fingerprint TA names measured (2026-12-27 20:35)
+
+Measured on my unit in `/vendor/firmware_mnt/image/`:
+three complete split TA sets, each `.b00`..`.b07` + `.mdt`:
+`fpcswe`, `fpcswt`, `fpctuc`. (The earlier full listing also
+showed a fourth set `fsswe`; this grep pattern `fpc|fpct`
+would not match it, so its presence is from that listing, not
+re-measured here.) So the TA identity gap narrows from
+"unknown" to "one of these named sets"; which one the HAL
+actually loads on my unit is still unmeasured. Naming guess,
+labelled as such: `swe`/`swt` look like sensor-variant
+builds and `tuc` a different function, but no name is chosen
+until measured.
+
+Extraction/joining plan: no joining. QSEE app loading takes
+the split image as-is (`.mdt` header + `.bNN` segments), so
+extraction copies each set whole, plus `cmnlib64` set, into
+the local firmware tree under the same names, hashes recorded,
+nothing published. The DTS `firmware-name` then points at
+the measured-active set only. To measure which is active,
+read-only on the running system: fingerprint HAL library
+name under `/vendor/lib64/hw/`, `getprop | grep -i finger`,
+and `dmesg | grep -iE 'fpc|qseecom'` after one unlock.
+Until that returns, the node stays disabled and no TA name
+is written into the DTS as fact.
+
+## Fingerprint HAL measured (2026-12-27 20:59)
+
+Measured on my unit: `/vendor/lib64/hw/` carries
+`fingerprint.fpc.sm6150.so`. That confirms the FPC stack
+end to end -- FPC sensor, FPC TA sets in firmware, FPC HAL
+-- and the sm6150 suffix is the platform family name the
+vendor HAL was built under, not a different sensor. What
+it does not settle is which of the three measured TA sets
+(`fpcswe`, `fpcswt`, `fpctuc`) this HAL loads on my unit.
+
+Read-only measurement to settle it, cheapest first. The
+HAL binary itself names the TA it loads, so extract just
+the candidate strings instead of dumping the whole file:
+
+```
+grep -a -o -E 'fpc(swe|swt|tuc)|fsswe' /vendor/lib64/hw/fingerprint.fpc.sm6150.so | sort | uniq -c
+```
+
+If that returns nothing (name built at runtime or stored
+differently), fall back to the log after one unlock:
+
+```
+dmesg | grep -iE 'fpc|qseecom' | tail -20
+```
+
+and `getprop | grep -i finger` for any variant property.
+Until one of these returns, no TA name goes into the DTS
+and the node stays disabled. Nothing pushed or flashed.
+
+## Active TA measured: fpcswt (2026-12-27 21:01)
+
+Measured on my unit: `grep -a -o -E 'fpc(swe|swt|tuc)|fsswe'`
+on `/vendor/lib64/hw/fingerprint.fpc.sm6150.so` returns
+exactly one match, `fpcswt`; the dmesg fallback returned
+nothing. So the HAL loads the `fpcswt` TA set
+(`fpcswt.mdt` + `fpcswt.b00`..`.b07`, already measured in
+`/vendor/firmware_mnt/image/`), not `fpcswe` or `fpctuc`.
+That closes the TA-name gap by measurement, not naming
+guesswork.
+
+Applied locally: the DTS fingerprint node (both copies,
+kept identical) now carries `firmware-name = "fpcswt";`
+-- the measured TA name only, no invented path suffix --
+and its comment records the measurement. The node stays
+`status = "disabled"`: vdd supply and the reserved
+memory-region are still unmeasured, the cmnlib64 second
+firmware entry the binding expects is not yet confirmed
+in the property format, and the qcom_scm app-start calls
+are still absent from my tree. Enabling waits on those
+plus a finger enrolling and unlocking on the device.
+Nothing pushed or flashed.

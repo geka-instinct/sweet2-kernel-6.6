@@ -37,6 +37,24 @@
  * -ENOSYS after programming rate/format, rather than pretending
  * to play. Measured on my unit: fs1815@34/@35 on i2c4, reset
  * gpio64/gpio72, no interrupt. Not Awinic AW882xx.
+ *
+ * Unit firmware measured 2026-12-27: a single fs1815.fsm
+ * (1684 bytes) in /vendor/firmware. It is NOT the fs1801
+ * preset format above; it is the newer FourSemi .fsm
+ * container, audited the same day from the published vendor
+ * fs1815 driver (LineageOS/android_kernel_motorola_sm6375,
+ * techpack/audio/asoc/codecs/fs1815/: fsm-dev.h layout,
+ * fsm_core.c fsm_parse_preset/fsm_calc_checksum) and
+ * cross-checked against the community parser in
+ * xushengfeng/redmi_pad_se_xun_linux (fsm-preset.py).
+ * Validated sandboxed against my unit's file: header size
+ * matches, CRC16 (poly 0xA001, from hdr.ndev) matches, two
+ * dev_list sections project "K6A" customer "xiaomi" at
+ * 0x34/0x35, each with spk_info(17), reg_common(18) and
+ * reg_scenes(121/99) entries, no EQ/excursion entries.
+ * The parser below validates and selects this amp's section
+ * only; applying its register tables still needs the vendor
+ * start-up sequence audited, so playback stays -ENOSYS.
  */
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
@@ -64,33 +82,42 @@
 #define FS16XX_SYSCTRL_AMPE	BIT(3)
 #define FS16XX_PLLCTRL_EN_ALL	(BIT(0) | BIT(1) | BIT(2) | BIT(3))
 
-#define FS16XX_PRESET_VERSION	0x0A01
-#define FS16XX_EXCUR_RAM_LEN	0x39
+/* .fsm container, vendor fsm-dev.h (packed, little-endian).
+ * preset_file: header, then fsm_index[ndev] of dev_list offsets
+ * (absolute). dev_list: fixed part, then fsm_index[len] whose
+ * offsets are relative to that index array. Entry types:
+ * 0 dev_info, 1 spk_info, 2 reg_common, 3 reg_scenes,
+ * 4 preset_eq, 5 stereo_coef, 6 excer_ram. */
+struct fs16xx_fsm_index {
+	__le16 offset;
+	__le16 type;
+} __packed;
 
-/* Packed on-disk preset header, vendor fs16xx_preset.h. The two
- * trailing pointers exist only in the vendor's in-RAM copy; the
- * file header ends at ts_ctrl. */
-struct fs16xx_preset_header {
-	__le16 preset_ver;
-	char customer_name[32];
-	__le64 create_time;
-	__le16 data_len;	/* in uint16 words */
+struct fs16xx_fsm_header {
+	__le16 version;
+	char customer[8];
+	char project[8];
+	__le32 date;
+	__le16 size;
 	__le16 crc16;
-	__le16 tmax;
-	__le16 tempr_coef;
-	__le16 tempr_sel;
-	__le16 spk_set;
-	__le16 adp_bst[2];
-	__le16 bst_ctrl[2];
-	__le16 agc_ctrl[2];
-	__le16 agc_thd[2];
-	__le16 agc_para[2];
-	__le16 agc_mg[2];
-	__le16 dac_para1[2];
-	__le16 acs_drc[2];
-	__le16 acs_drcs[2];
-	__le16 acs_drcp[2];
-	__le16 ts_ctrl[2];
+	__le16 ndev;
+} __packed;
+
+struct fs16xx_fsm_dev_list {
+	__le16 preset_ver;
+	char project[8];
+	char customer[8];
+	__le32 date;
+	__le16 data_len;
+	__le16 crc16;
+	__le16 len;
+	__le16 bus;
+	__le16 addr;
+	__le16 dev_type;
+	__le16 npreset;
+	__le16 reg_scenes;
+	__le16 eq_scenes;
+	struct fs16xx_fsm_index index[];
 } __packed;
 
 struct fs16xx {
@@ -251,43 +278,89 @@ static const struct snd_soc_component_driver fs16xx_component = {
 	/* TODO: DAPM widgets/routes + controls with preset apply. */
 };
 
-/* Validate the preset file exactly as the vendor parser does
- * (version, even data_len, bounds). CRC table lives in the
- * vendor source; checksum verification joins when the preset
- * is actually applied, not before. Nothing is written to the
- * chip here. */
-static void fs16xx_preset_check(struct fs16xx *fs, const char *name)
+/* Vendor checksum: CRC16 poly 0xA001, init 0, over the file
+ * from hdr.ndev to the end (fsm_core.c fsm_calc_checksum). */
+static u16 fs16xx_fsm_crc16(const u8 *data, size_t len)
+{
+	u16 crc = 0;
+	size_t i;
+	int bit;
+
+	for (i = 0; i < len; i++) {
+		crc ^= data[i];
+		for (bit = 0; bit < 8; bit++)
+			crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1;
+	}
+	return crc;
+}
+
+/* Validate fs1815.fsm as the vendor parser does (hdr.size,
+ * CRC16) plus bounds the vendor trusts, then select the
+ * dev_list whose addr matches this amp and check its entry
+ * index. Nothing is written to the chip here; applying the
+ * register tables is a separate, not-yet-audited step, so
+ * preset_valid stays false and playback stays -ENOSYS. */
+static void fs16xx_fsm_check(struct fs16xx *fs, u16 addr)
 {
 	const struct firmware *fw;
-	const struct fs16xx_preset_header *hdr;
-	size_t need;
-	int ret;
+	const struct fs16xx_fsm_header *hdr;
+	const struct fs16xx_fsm_index *index;
+	int ret, i, j;
 
-	ret = request_firmware(&fw, name, fs->dev);
+	ret = request_firmware(&fw, "fs1815.fsm", fs->dev);
 	if (ret) {
-		dev_info(fs->dev, "preset %s not present (%d), audio stays off\n",
-			 name, ret);
+		dev_info(fs->dev, "fs1815.fsm not present (%d), audio stays off\n",
+			 ret);
 		return;
 	}
 	if (fw->size < sizeof(*hdr))
 		goto invalid;
 	hdr = (const void *)fw->data;
-	if (le16_to_cpu(hdr->preset_ver) != FS16XX_PRESET_VERSION)
+	if (le16_to_cpu(hdr->size) != fw->size)
 		goto invalid;
-	if (!hdr->data_len || (le16_to_cpu(hdr->data_len) % 2))
+	if (fs16xx_fsm_crc16(fw->data + offsetof(struct fs16xx_fsm_header,
+						 ndev),
+			     fw->size - offsetof(struct fs16xx_fsm_header,
+						 ndev)) !=
+	    le16_to_cpu(hdr->crc16))
 		goto invalid;
-	need = sizeof(*hdr) + FS16XX_EXCUR_RAM_LEN * sizeof(__le32) +
-	       le16_to_cpu(hdr->data_len) * sizeof(__le16);
-	if (fw->size < need)
+	index = (const void *)(fw->data + sizeof(*hdr));
+	if (sizeof(*hdr) + le16_to_cpu(hdr->ndev) * sizeof(*index) > fw->size)
 		goto invalid;
-	dev_info(fs->dev,
-		 "preset %s valid: customer=%.32s data_len=%u crc=0x%04x (not applied yet)\n",
-		 name, hdr->customer_name, le16_to_cpu(hdr->data_len),
-		 le16_to_cpu(hdr->crc16));
-	release_firmware(fw);
-	return;
+	for (i = 0; i < le16_to_cpu(hdr->ndev); i++) {
+		const struct fs16xx_fsm_dev_list *dev;
+		size_t off = le16_to_cpu(index[i].offset);
+
+		if (le16_to_cpu(index[i].type) != 0)
+			continue;
+		if (off + sizeof(*dev) > fw->size)
+			goto invalid;
+		dev = (const void *)(fw->data + off);
+		if (le16_to_cpu(dev->addr) != addr)
+			continue;
+		if (off + sizeof(*dev) +
+		    le16_to_cpu(dev->len) * sizeof(*index) > fw->size)
+			goto invalid;
+		for (j = 0; j < le16_to_cpu(dev->len); j++) {
+			size_t eoff = off + sizeof(*dev) +
+				      le16_to_cpu(dev->index[j].offset);
+
+			if (eoff + sizeof(__le16) > fw->size)
+				goto invalid;
+			dev_info(fs->dev,
+				 "fsm entry type=%u count=%u\n",
+				 le16_to_cpu(dev->index[j].type),
+				 le16_to_cpu(*(const __le16 *)(fw->data + eoff)));
+		}
+		dev_info(fs->dev,
+			 "fs1815.fsm valid for 0x%02x: project=%.8s customer=%.8s (tables not applied yet)\n",
+			 addr, dev->project, dev->customer);
+		release_firmware(fw);
+		return;
+	}
 invalid:
-	dev_warn(fs->dev, "preset %s invalid, audio stays off\n", name);
+	dev_warn(fs->dev, "fs1815.fsm invalid/no section for 0x%02x, audio stays off\n",
+		 addr);
 	release_firmware(fw);
 }
 
@@ -322,8 +395,7 @@ static int fs16xx_probe(struct i2c_client *client)
 			 "fs16xx at 0x%02x ID=0x%04x (FS1815 value unmeasured)\n",
 			 client->addr, id);
 
-	fs16xx_preset_check(fs, client->addr == 0x34 ?
-			    "fs1801_left.preset" : "fs1801_right.preset");
+	fs16xx_fsm_check(fs, client->addr);
 
 	return devm_snd_soc_register_component(&client->dev,
 					       &fs16xx_component,
