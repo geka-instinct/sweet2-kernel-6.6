@@ -134,3 +134,50 @@ steps, in order: extract the firmware layout from my own device and
 unify the names, prepare the panel driver variant the FDT comparison
 points at, finish the backup gate, and only then think about a first
 boot test behind it.
+
+## Panel driver variant (2026-12-27)
+
+The variant the FDT comparison pointed at now exists. In
+`panel-samsung-ams667yr01.c` the new compatible `xiaomi,k6-38-0e-0b`
+selects, for this panel only:
+
+- DSC slice height 40 (downstream value), instead of 20.
+- The downstream init sequence transcribed command for command,
+  including its per-command delays: first stage, then DSC PPS and
+  compression mode, then the second stage ending in display-on —
+  the same split downstream uses. The downstream off sequence is
+  transcribed too.
+- Everything else (timings, DSC version/width/bpc/bpp, brightness
+  range) was already identical between the two panels.
+
+The DTS panel node now lists `xiaomi,k6-38-0e-0b` first and
+`samsung,ams667yr01` as fallback. The vendor/IC identity behind
+`38 0e 0b` is still unproven — the compatible names the downstream
+panel ID, not a guessed vendor. This is build-proven only; whether
+the panel actually lights up is a boot-test question, behind the
+backup gate.
+
+Build with the variant: `Image` 34,284,032 bytes, SHA-256
+`d4fae10d7bf74b7e7693d537bbc6d7ddfbc4b7e6219e342a04c32bc623fca727`
+(size differs from the first build because this link used the
+versioned LLVM 18 tools); `sm7150-xiaomi-sweet-k6a.dtb` 93,647 bytes,
+SHA-256
+`47e878cbe8a8968c81d79dccf3a7d1bfdb96670517ea900fcb90fc424c735712`;
+407 DTBs total.
+
+## Firmware name mapping
+
+Every firmware reference in the port, against the bare stock name.
+No firmware is in this repository; these paths are what the
+extracted layout from my own device has to be unified with.
+
+| Stock name | Mainline path in this DTS | Node |
+|---|---|---|
+| `a615_zap` | `qcom/sm7150/xiaomi/sweet_k6a/a615_zap.mbn` | GPU zap shader |
+| `ipa_fws` | `qcom/sm7150/xiaomi/sweet_k6a/ipa_fws.mbn` | IPA |
+| `adsp` | `qcom/sm7150/xiaomi/sweet_k6a/adsp.mbn` | ADSP remoteproc |
+| `cdsp` | `qcom/sm7150/xiaomi/sweet_k6a/cdsp.mbn` | CDSP remoteproc |
+| `modem` | `qcom/sm7150/xiaomi/sweet_k6a/modem.mbn` | MPSS remoteproc |
+| `venus` | `qcom/sm7150/xiaomi/sweet_k6a/venus.mbn` | Venus |
+| `npu` | — no node in this port yet — | stock-only so far |
+| (none in stock) | `xiaomi_sweet_k6a` ath10k calibration variant | **guess**: stock WLAN is integrated modem WLAN with no calibration reference, so this name follows the naming pattern only and is unverified |
