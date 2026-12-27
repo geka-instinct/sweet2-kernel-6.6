@@ -40,3 +40,11 @@ as root integration study, SCGKEG kept independent as networking acceptance test
 - `docs/driver-matrix.md` — per-subsystem status: proven / plausible / blocked
 - `docs/compatibility.md` — device variants, partition generations, rollback gates
 - `docs/deep-audit.md` — repository deep audit 2026-12-27: reuse / port / blocked
+
+## Decision 2026-12-27 (owner)
+
+Easiest modern kernel with the most support wins over strict 6.6. Target is the
+current sm7150-mainline default branch (`v7.2`, Makefile 7.1.0) that Android
+integration targets. Project/repository name stays `sweet2-kernel-6.6` for
+continuity; the name no longer denotes the kernel version. Strict 6.6 remains
+only a light boot-experiment fallback. See `docs/phase1-build-prep.md`.
