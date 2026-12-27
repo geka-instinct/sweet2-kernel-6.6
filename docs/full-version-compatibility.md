@@ -580,3 +580,55 @@ bigger storage, or building only the HAL packages inside an
 existing sibling build environment. Until then HALs stay
 skeletons. Package stays NOT-FOR-FLASHING; no flashing, no
 phone writes, no firmware published.
+
+## Android-basics config audit (2026-12-27)
+
+I audited the final `.config` against what an Android userspace
+actually needs from the kernel, in a package that ships no modules.
+Already correct and built in: binder + binderfs with
+`binder,hwbinder,vndbinder`, memfd, BPF syscall/JIT/cgroup-BPF,
+dm-verity/overlay/dm-crypt, F2FS and EROFS themselves, and UFS
+inline crypto (`SCSI_UFS_CRYPTO`, `BLK_INLINE_ENCRYPTION`,
+`QCOM_INLINE_CRYPTO_ENGINE`, fscrypt inline-crypt). ION does not
+exist in this tree and never will; the replacement is dma-heap
+(system + CMA + TEE heaps, now all built in) under minigbm/Mesa.
+Ashmem likewise does not exist in mainline anymore: modern Android
+uses memfd, and anything still asking for `/dev/ashmem` needs a
+userspace shim, not a kernel option I can flip.
+
+The real gaps were silent ones. SELinux was `=y` but missing from
+the `CONFIG_LSM` list, so it never actually ran — the config looked
+right and was not. It is in the list now (permissive via cmdline on
+this route, bootparam switch enabled). USB gadget configfs and
+every function (FunctionFS for ADB, RNDIS/NCM/ECM tethering, mass
+storage, ACM, HID) were modules, meaning no ADB at all in a
+module-less package; built in now (mainline has no MTP function —
+MTP goes through FunctionFS). Bluetooth (QCA UART), UHID, TUN,
+bridge/veth, WireGuard, IPsec/XFRM, the iptables legacy tables and
+nftables core with the matches/targets netd uses, BPF classifier
+and fq_codel were modules or off; built in now. F2FS had no
+SELinux label support and no compression, EROFS lacked
+deflate/zstd; fixed, plus fs-verity, verity FEC, dm-integrity,
+Adiantum/HCTR2 fscrypt fallbacks, pd-mapper/FastRPC kernel sides,
+the PM8XXX vibrator and the Qualcomm watchdog, all previously
+modules or off. Other SoCs' ASoC machine drivers were modules and
+silently capped the promptless LPASS symbols at `=m`; they are off
+now, and those LPASS symbols stay off honestly — SM7150 audio runs
+through QDSP6, they were never built in.
+
+Verified, not assumed: every `=y`/`=n`/string in
+`configs/sweet-k6a.config` matches the final `.config` exactly, no
+silent demotion. Rebuilt locally: Image 47,690,240 bytes, sha256
+924c8102a24d1d54453421271dc45defc766137bad7ee271cb0f46ebe998384c,
+sweet_k6a DTB unchanged at 93,647 bytes. The growth is the
+netfilter/Bluetooth/USB-gadget code moving from unshipped modules
+into the Image, which is where a module-less package needs it.
+Package stays NOT-FOR-FLASHING; no flashing, no phone writes, no
+firmware published, backup gate (off-phone copy) still pending.
+
+Gaps by name after this audit: ashmem userspace shim if anything
+still needs it, BPF programs themselves (netd's eBPF objects are
+userspace, and their verifier/SELinux interaction is unproven
+here), AOSP tree for HAL packages, pd-mapper/rmtfs/tqftpserv
+services, board-2.bin variant entry, camera/fingerprint/
+fast-charge/suspend (blocked), off-phone backup copy.
