@@ -5,6 +5,14 @@ The test runs only after the backup gate is fully passed (backups
 verified on the phone **and** off it) and I give a separate,
 explicit go-ahead for the test itself.
 
+**On hold (2026-12-27):** I rejected testing this incomplete
+candidate. A minimal initramfs that only prints a heartbeat is not
+something I will boot on my phone; what I want first is a full
+version that runs the device fully enough to keep using it
+temporarily if restoring the original system fails. Until that
+full-version direction is settled, this page is a record of the
+packaging and the measured facts, not a test waiting for a go.
+
 My phone is A-only (empty slot suffix), Android 17, with `boot`
 (128 MiB), `recovery`, `dtbo` (32 MiB), `vbmeta`, `vbmeta_system`
 and `vbmeta_vendor` (128 KiB each), and no `vendor_boot` partition.
