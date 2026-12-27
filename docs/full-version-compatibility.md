@@ -278,3 +278,49 @@ Gaps by name: super layout inventory, HAL builds (graphics/audio/
 sensors), pd-mapper/rmtfs/tqftpserv services, firmware extraction
 layout, Wi-Fi calibration variant (still a guess), camera/
 fingerprint/fast-charge/suspend (blocked, as before).
+
+## Super inventory preparation + open HAL skeleton plan (2026-12-27)
+
+The `super` partition exists on my unit (measured in the by-name
+listing) but its logical layout is not inventoried, and first-stage
+init cannot mount system/vendor/product until it is. Read-only
+commands I run on the phone (root terminal, short lines):
+
+```
+ls -l /dev/block/mapper/
+cat /proc/mounts | grep -E 'system|vendor|product|odm'
+getprop ro.boot.dynamic_partitions
+su -c 'lpdump --slot=0' | head -n 60
+```
+
+`lpdump` may not exist on the installed system; the mapper listing
+plus mounts still name every logical partition actually in use, and
+sizes come from `blockdev --getsize64` on each mapper device. Until
+that output exists, the fstab logical entries stay commented out as
+TODO — measured names/sizes/filesystems replace them, never guesses.
+Route B does not reuse my crDroid logical partitions as-is (closed
+HALs, Route A), but the inventory still decides super size, group
+layout and whether a Route B system fits beside a rollback path.
+
+Open HAL skeleton plan, in dependency order, all pattern-based on the
+sibling mainline Android integration and none built yet:
+
+1. Graphics: Mesa freedreno (Turnip) + minigbm + hwcomposer for the
+   Adreno 618-class GPU; needs DRM/MSM + panel variant already in
+   tree, gralloc buffer sharing reconciled with SurfaceFlinger.
+   First observable: boot animation / launcher on panel.
+2. Audio: tinyhal over mainline ASoC (q6asm/q6afe, AW88261 amps,
+   WCD937x codec); needs ADSP remoteproc + pd-mapper/rmtfs/tqftpserv
+   services and ACDB/UCM calibration extracted from my device.
+   First observable: speaker tone, then mic capture.
+3. Sensors: mainline IIO drivers (ICM-4x6xx IMU, BU27030 light,
+   QMC6308 magnetometer, SX932x SAR) + sensors HAL; per-chip DTS
+   nodes and registry config from my device still to write.
+   First observable: accelerometer values changing in a test app.
+
+Each HAL is integration work against the modern kernel, not a copy
+of the closed vendor HAL. Camera and fingerprint stay blocked with
+no open replacement; Wi-Fi remains the biggest risk. Nothing here
+changes the gates: no boot trial before the full version exists,
+the backup gate passes with an off-phone copy verified, and I
+approve explicitly.
