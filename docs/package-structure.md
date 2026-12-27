@@ -89,3 +89,47 @@ Verdict: the package now matches the required structure of a sweet2
 kernel zip, with the dtbo gap named and the installer refusing to
 flash. Structure is solved; full-version Android is the remaining
 work, not packaging.
+
+## Preflight gate: every check before any flash is even proposed
+
+The three reference kernels exist so everything I build is verified
+compatible, nothing missing, nothing conflicting. No flash gets
+proposed until every box below passes with evidence, not assertion:
+
+- [ ] Package structure matches the manifest above (21 entries,
+      AnyKernel3 layout, no modules, no ramdisk in zip).
+- [ ] Device check strict: codename sweet2/sweet_k6a AND model
+      2209116AG; installer aborts on anything else.
+- [ ] Partition layout measured on my unit: A-only, boot 128 MiB,
+      dtbo 32 MiB, vbmeta* 128 KiB, no vendor_boot; package writes
+      boot only, never persist/EFS/modem or any forbidden partition.
+- [ ] Image fits boot partition with margin; header v2, page 4096,
+      os_version/patch level measured from my current boot image.
+- [ ] DTB values measured: board-id 46,0; panel k6-38-0e-0b;
+      Goodix gt9896; reserved memory matches stock layout.
+- [ ] dtbo handling decided with evidence (stock overlay conflicts
+      with the modern full DTB; erase vs replace not yet decided).
+- [ ] Config completeness: every boot-critical driver built in
+      (display, touch, UFS, USB, Wi-Fi, charging, binder, SELinux);
+      no module the package does not ship is required to boot.
+- [ ] Backup verified off-phone: six images, sizes and sha256
+      matched on a second device, not only on the phone.
+- [ ] Rollback rehearsed on paper: fastboot flash of verified
+      boot/dtbo backups, never format data on a failed boot.
+- [ ] Fastboot access confirmed working before the test, cable and
+      computer ready.
+- [ ] Full-version Android exists (usable if restore fails) and I
+      explicitly approve the first test.
+
+What these checks eliminate: wrong device, wrong partition, wrong
+image format/header, missing files, conflicting DTB values, and
+unrecoverable-by-design packages. Hard brick requires writing
+forbidden partitions (persist/EFS/modem/bootloader chain); this
+package never touches them, so that path is closed by construction.
+
+What checks cannot eliminate: bootloop from driver or HAL
+incompatibility in a kernel that has never booted this hardware.
+No checklist proves a first boot. That risk is mitigated — verified
+backup, paper rollback, fastboot ready, temporary-boot-first where
+possible — never guaranteed away. Anyone claiming otherwise is
+selling something.
