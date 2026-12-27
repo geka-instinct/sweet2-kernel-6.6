@@ -250,3 +250,31 @@ then display/touch bring-up behind the backup gate, then Wi-Fi, then
 the rest in inventory order. The minimal candidate stays on hold;
 nothing gets written to my phone until the backup gate passes
 (off-phone copy verified) and I give a separate explicit decision.
+
+## Android device directory + ramdisk skeleton (2026-12-27)
+
+I started the `sweet_k6a_mainline` device directory locally, mirroring
+the davinci_mainline pattern: BoardConfig (A-only, no vendor_boot,
+boot 128 MiB, header v2, page 4096 — all measured on my unit),
+kernel cmdline from measured facts (panel console only, SELinux
+permissive per the sibling pattern), fstab from my measured
+partition layout, init/ueventd skeletons, firmware path map from
+the earlier table, empty modules.load (boot drivers are built in).
+Every value is marked measured or TODO; the super/dynamic
+partition layout inside `super` is still uninventoried, no HALs are
+built, and no firmware or blobs are in the tree.
+
+From that skeleton I packed a local boot image candidate: our 7.1
+Image (37,954,048 B) + sweet-k6a DTB (93,647 B) + Android-layout
+ramdisk, header v2 / page 4096 / measured os_version, total
+38,060,032 B, fits the 128 MiB boot partition, sha256
+`096d5a451711d4b80bbc35287591c8055eb270ce45ed05820537c4aa72cf28fd`.
+It is marked NOT-FOR-FLASHING: the ramdisk is a skeleton (init
+scripts, fstab, props), not a full Android userspace, and no boot
+trial happens before the full version exists, the backup gate
+passes with an off-phone copy verified, and I approve explicitly.
+
+Gaps by name: super layout inventory, HAL builds (graphics/audio/
+sensors), pd-mapper/rmtfs/tqftpserv services, firmware extraction
+layout, Wi-Fi calibration variant (still a guess), camera/
+fingerprint/fast-charge/suspend (blocked, as before).
