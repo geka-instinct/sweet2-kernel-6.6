@@ -12,10 +12,10 @@ index 237eba17e..32a0cea11 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7225-fairphone-fp4.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
 new file mode 100644
-index 000000000..0f47d3a60
+index 000000000..33baff6b1
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,325 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
@@ -28,6 +28,15 @@ index 000000000..0f47d3a60
 + * mainline driver today. Every value inherited from sweet that has not
 + * been verified against this device's downstream FDT is marked TODO.
 + * Nothing here is boot-proven.
++ *
++ * Read-only check on my unit (2026-12-27): ro.product.device is sweet2
++ * and the downstream panel driver names my panel
++ * "xiaomi k6 38 0e 0b fhd dsc video dsi panel". That is a different
++ * downstream panel ID from the k6 38 0c 0a panel commonly reported on
++ * sweet, and downstream sweet kernels added 38 0e 0b support separately,
++ * so the inherited samsung,ams667yr01 node below is not confirmed to be
++ * my panel. No public source found so far maps 38 0e 0b to a vendor or
++ * driver IC; the downstream FDT is what settles it.
 + */
 +
 +/dts-v1/;
@@ -54,9 +63,10 @@ index 000000000..0f47d3a60
 +	model = "Xiaomi Redmi Note 12 Pro 4G";
 +	compatible = "xiaomi,sweet-k6a", "qcom,sm7150";
 +
-+	/* TODO: qcom,board-id unknown for sweet_k6a; read it from the
-+	 * downstream FDT (/sys/firmware/fdt) before any boot test.
-+	 * Deliberately omitted instead of inheriting sweet's 46. */
++	/* Read from my unit's live device tree (2026-12-27, model
++	 * "SWEET"): the raw big-endian cells are 46, 0 — the same value
++	 * sweet uses, now measured on this device instead of inherited. */
++	qcom,board-id = <46 0>;
 +
 +	chosen {
 +		/*
@@ -214,8 +224,12 @@ index 000000000..0f47d3a60
 +	status = "okay";
 +
 +	touchscreen: goodix@5d {
-+		/* TODO: touch variant unknown (two touch variants ship,
-+	 * only Goodix has a mainline driver); inherited from sweet. */
++		/* My unit's touch is Goodix, confirmed from downstream
++	 * dmesg GTP resume/suspend/power lines (2026-12-27) — the
++	 * supported of the two shipping variants. TODO: exact Goodix
++	 * chip model not named in that output, so the gt9896
++	 * compatible and wiring below stay inherited from sweet until
++	 * the downstream FDT touch node is compared. */
 +		compatible = "goodix,gt9896";
 +		reg = <0x5d>;
 +		interrupts-extended = <&tlmm 9 IRQ_TYPE_LEVEL_LOW>;
@@ -254,8 +268,15 @@ index 000000000..0f47d3a60
 +};
 +
 +&panel {
-+	/* TODO: panel variant unknown (two panel variants ship);
-+	 * inherited from sweet until the unit is identified. */
++	/* TODO: my unit's panel is identified downstream as
++	 * "xiaomi k6 38 0e 0b fhd dsc video dsi panel" (FHD, DSC, video
++	 * mode), a different panel ID from sweet's common k6 38 0c 0a.
++	 * Whether that is this Samsung AMS667YR01 (2400x1080@120Hz,
++	 * video mode, DSC-only in its mainline driver) or another
++	 * variant is not determined yet; no source maps 38 0e 0b to a
++	 * vendor/IC. Compatible inherited from sweet, unverified;
++	 * do not trust its timings/commands for my panel until the
++	 * downstream FDT panel node is compared. */
 +	compatible = "samsung,ams667yr01";
 +
 +	vsn-supply = <&vreg_ibb>;
