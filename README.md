@@ -2,7 +2,9 @@
 
 Experimental mainline-based kernel fork for Redmi Note 12 Pro 4G (sweet2 / sweet_k6a, SM7150).
 
-**Status: research / phase 0. Nothing here boots yet. Not a daily driver.**
+**Status: first local build done (kernel 7.1 Image + DTBs), initial
+sweet_k6a device tree added and compiling. Nothing here boots yet.
+Not a daily driver.**
 
 ## Honest limits
 
@@ -40,6 +42,9 @@ as root integration study, SCGKEG kept independent as networking acceptance test
 - `docs/driver-matrix.md` — per-subsystem status: proven / plausible / blocked
 - `docs/compatibility.md` — device variants, partition generations, rollback gates
 - `docs/deep-audit.md` — repository deep audit 2026-12-27: reuse / port / blocked
+- `docs/first-build.md` — first local build result (Image + 406 DTBs)
+- `docs/sweet-k6a-dts-port.md` — initial sweet_k6a device tree from sweet,
+  patch in `patches/sweet-k6a-dts.patch`, unknowns marked TODO
 
 ## Decision 2026-12-27
 
