@@ -28,13 +28,15 @@ only the structure facts.
 ## Applied to my 7.1 build
 
 I assembled the same structure locally (not published):
-`NOT-FOR-FLASHING-sweet2-kernel-7.1.zip`, 17,832,667 bytes, sha256
-`a3e009e9532d95b3b4c442058a502a4cecd9c894ed9314fef3e24c3bf74f9057`,
-21 entries: AnyKernel3 layout, my `Image.gz` (14,846,216 bytes from
-the 36,735,488-byte Image), `dtb.img` = my sweet-k6a DTB (93,647
-bytes), no modules, ramdisk preserved by design, boot partition
-only, strict device check (codename sweet2/sweet_k6a AND model
-2209116AG).
+`NOT-FOR-FLASHING-sweet2-kernel-7.1.zip`, 18,053,072 bytes, sha256
+`ca6e7caa7e0b9443990c33c0809a903c9707d683bfab7f21c1bc8ca09f870c0b`,
+21 entries: AnyKernel3 layout, my `Image.gz` (15,077,967 bytes from
+the 37,954,048-byte Image, sha256
+`5dc3329f23b7029d90c48fcf792d72db60296a8d86c7b656a8d93fc5e44cefca`),
+`dtb.img` = my sweet-k6a DTB (93,647 bytes, unchanged), no modules,
+ramdisk preserved by design, boot partition only, strict device
+check (codename sweet2/sweet_k6a AND model 2209116AG), installer
+still aborts before writing anything.
 
 **dtbo decision:** no `dtbo.img` is shipped. My DTS is a full DTB;
 the stock dtbo overlay was written against the downstream tree and
@@ -48,8 +50,8 @@ decided with evidence, and I explicitly approve a first test.
 
 ## Compatibility verification vs the three
 
-Config counts: theirs 1,684–1,805 built-in, ~0 modules; mine 2,012
-built-in, 685 modules (platform defconfig breadth — boot-critical
+Config counts: theirs 1,684–1,805 built-in, ~0 modules; mine 2,042
+built-in, 655 modules (platform defconfig breadth — boot-critical
 drivers are built in, the module tail is non-critical breadth that
 a full-version config trim should cut, since the package ships no
 modules).
@@ -62,11 +64,25 @@ QCOM QG fuel gauge.
 Theirs built in, absent in mine (downstream ABI, cannot carry
 over): ION, ashmem, Spectra camera, KernelSU+susfs (mine: not yet
 integrated — shim work), KGSL/qcacld equivalents.
-Mine as module, should be built in for a module-less package:
-overlayfs, dm-verity, sound SoC core. These are closable by config
-fragment; they are not boot blockers for a kernel-only package but
-are blockers for a full Android that expects them before modules
-could load.
+Closed 2026-12-27 (gap #4): overlayfs, dm-verity and the sound SoC
+platform core were modules in a module-less package. The device
+fragment (`configs/sweet-k6a.config`, applied as
+`make defconfig sm7150.config sweet-k6a.config`) now sets
+`CONFIG_OVERLAY_FS=y`, `CONFIG_DM_VERITY=y` (+ `DM_BUFIO`) and the
+Qualcomm audio chain the built-in codec/amps bind through
+(`SND_SOC_QCOM`, `SND_SOC_QDSP6` and its AFE/ADM/ASM/APM/PRM
+sub-drivers, LPASS RX/TX/VA/WSA macros, SDM845 machine driver) to
+`=y`. Verified in the final `.config` after a clean rebuild with
+zero compiler/Kconfig warnings: all named symbols are `=y`, built-in
+count 2,012 → 2,042, modules 685 → 655, Image 36,735,488 →
+37,954,048 bytes. `SND_SOC` core itself was already `=y`; the gap
+was the platform chain under it. The promptless
+`SND_SOC_LPASS_CPU/PLATFORM/CDC_DMA` symbols remain `=m` only
+because other SoCs' machine drivers (MSM8996/SM8250 class) select
+them; the SM7150 QDSP6 route does not use them. Built-in in
+`.config` is not device proof: nothing here has booted, and audio,
+overlayfs and verity behaviour on my unit remain unproven until a
+first boot test I explicitly approve.
 
 DTB values match measured device facts (board-id 46,0; panel
 k6-38-0e-0b; Goodix gt9896) and agree with the reforge/Glade
@@ -80,8 +96,10 @@ overlays. Header/cmdline facts are recorded in
 2. No full-version Android yet (device directory + ramdisk) —
    blocks "usable if restore fails", my stated requirement.
 3. KernelSU-Next not integrated in my tree yet.
-4. overlayfs/dm-verity/sound as modules in a module-less package —
-   config-fragment fix.
+4. ~~overlayfs/dm-verity/sound as modules in a module-less
+   package~~ — closed 2026-12-27 by config fragment, verified
+   `=y` in the final `.config` (see compatibility section above);
+   still not device-proven.
 5. Camera, fingerprint, modem data, fast charging, suspend —
    blocked, as recorded in `docs/full-version-compatibility.md`.
 
