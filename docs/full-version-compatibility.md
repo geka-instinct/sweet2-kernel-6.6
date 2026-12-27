@@ -424,3 +424,60 @@ camera/fingerprint/fast-charge/suspend (blocked). Package stays
 NOT-FOR-FLASHING; no boot trial before the full version, the
 backup gate with an off-phone copy verified, and my explicit
 approval.
+
+## Firmware names measured on my unit (2026-12-27)
+
+The listing commands ran on my unit. What is actually there:
+
+- `/vendor/firmware_mnt/image/` (first 40 names, truncated by
+  `head`): the ADSP image is split, `adsp.b00`..`adsp.b26` plus
+  `adsp.mdt`, not one `adsp.mbn`; ADSP service configs
+  `adspr.jsn`, `adsps.jsn`, `adspua.jsn`; and the WLAN board-data
+  files `bd_f10.bin`, `bd_f10in.bin`, `bd_f4cn.bin`, `bd_f4gl.bin`,
+  `bd_k6agl.bin`, `bd_k6ain.bin`, `bd_k6gl.bin`, `bd_k6in.bin`,
+  `bdwlan.102`. Modem/venus/ipa/a615_zap names sit past the
+  truncation and are not confirmed by this listing yet.
+- `/vendor/bt_firmware/` holds only `image/`; its contents are
+  not listed yet. `/vendor/dsp/` holds `adsp/` and `cdsp/`;
+  contents not listed yet.
+- `/mnt/vendor/persist/`: `alarm audio camera data display fpc
+  goodix hvdcp_opti sensors time vpp`. By subsystem: audio/camera/
+  display calibration, `fpc` fingerprint and `goodix` touch state,
+  sensor registry under `sensors`, fast-charge tuning under
+  `hvdcp_opti`, RTC/time state, vendor data and video
+  post-processing state. Persist stays strictly read-only; this
+  project never writes it.
+- `/vendor/etc/acdbdata/`: `Forte/` and `adsp_avs_config.acdb`,
+  so the ACDB source for audio calibration is confirmed present.
+
+Wi-Fi board calibration, identified by name: the `bd_*.bin`
+files are per-board, per-region WLAN board data, named
+`bd_<board><region>`. `k6a` is this device (sweet_k6a), `k6` the
+sibling, `f4`/`f10` other boards; `gl`/`in`/`cn` are
+global/India/China suffixes. My unit is model 2209116AG, the
+global variant, so `bd_k6agl.bin` is my board file and
+`bd_k6ain.bin` is the India variant of the same board, not mine.
+That settles the stock source file. It does not prove an
+upstream board-2.bin entry named `xiaomi_sweet_k6a` exists, so
+the ath10k calibration-variant name stays flagged until that
+entry is checked; the extraction source is no longer a guess.
+
+Still missing names, because the first listing was truncated and
+two directories were not opened. Exact next listing, read-only:
+
+```
+ls /vendor/firmware_mnt/image/ | tail -n +41
+ls /vendor/bt_firmware/image/
+ls /vendor/dsp/adsp/ /vendor/dsp/cdsp/
+ls /vendor/etc/acdbdata/Forte/
+```
+
+Root integration is unchanged: still blocked on my explicit
+approval sentence for building from the cloned KernelSU-Next
+tree; nothing was built from it. No firmware was copied or
+published, and the phone was not written to.
+
+Gaps by name: root approval, truncated firmware names above,
+board-2.bin variant entry, AOSP tree for HAL packages,
+pd-mapper/rmtfs/tqftpserv, camera/fingerprint/fast-charge/
+suspend (blocked). Package stays NOT-FOR-FLASHING.
