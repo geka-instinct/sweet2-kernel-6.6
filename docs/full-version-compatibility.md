@@ -114,6 +114,82 @@ enforcing SELinux stay blocked no matter what the image contains,
 because the missing piece is open driver/HAL code, not information
 about my hardware.
 
+## What the sent kernel actually contained (inspected 2026-12-27)
+
+I sent a kernel built for my device and it was inspected sandboxed —
+scripts read, never executed. It is `Nothing-kernel-sweet2-AOSP-NORMAL
+v3 TEST`, and the first fact is a warning label, not a detail: its own
+README says this base has **never been booted**, v2 is the booted
+fallback, and no device/root/performance claim is made for v3. So it
+teaches me the downstream configuration for my exact model, but it is
+not evidence that even this downstream build boots my phone.
+
+Container: AnyKernel3 zip carrying `Image.gz` only (17,305,493 B).
+No ramdisk, no DTB/DTBO, no `.ko` modules, no firmware. The installer
+writes **only the boot partition** (`BLOCK=.../by-name/boot`,
+`IS_SLOT_DEVICE=0` — matching my A-only layout), preserves the
+installed ramdisk, DTB, DTBO and cmdline, and `write_boot`'s
+vendor_boot/vendor_dlkm/dtbo flashes are no-ops because those files
+are absent from the zip. `PATCH_VBMETA_FLAG=auto` resolves to not
+patching vbmeta flags unless a Magisk-patched image is detected — my
+vbmeta already has verification disabled (measured), so nothing
+needed patching anyway. Device checks are strict and fail-closed:
+exact model `2209116AG` plus sweet2/sweet_k6a identity, Note 10 Pro
+explicitly rejected, plus an AOSP-vs-OEM framework gate. The
+cmdline-patching helper it ships is defined but never called by
+`anykernel.sh` in this package.
+
+Kernel image: `4.14.357-Nothing-sweet2`, Android Clang 14.0.6,
+44,593,168 B uncompressed, **no appended DTB** (zero FDT magic), and
+IKCONFIG is embedded and extracted: 1,701 options built in, **zero
+modules** — everything downstream is monolithic, which is exactly
+why my modern fragment forces built-ins too. Kallsyms are present
+(`CONFIG_KALLSYMS_ALL=y`).
+
+What the config proves about my device/system:
+
+- Touch: both variants compiled in — `TOUCHSCREEN_GOODIX_GTX9896_K6`
+  and `TOUCHSCREEN_FTS_K6` — with firmware names
+  `goodix_gt9896_fw_k6a.bin` / `goodix_gt9896_cfg_k6a.bin` in the
+  image, matching my measured gt9896 unit.
+- Fingerprint: `FINGERPRINT_FPC_1540=y` — the chip is now named
+  (FPC1540); still no mainline driver, so the blocked row stands,
+  but it is blocked by name now, not by guess.
+- Fast charging: `CHARGER_LN8000=y` + `BQ2597X_CHARGE_PUMP=y` +
+  `FUEL_GAUGE_BQ27Z561=y` confirm the exact chips the audit named;
+  no mainline drivers, basic SMB2/QG charging remains the route.
+- The Route A blockers are all compiled in, confirming the verdict:
+  `QCOM_KGSL`, `ION`, `DRM_MSM` with SDE staging, `QCA_CLD_WLAN`
+  (qcacld-3.0 paths in the image), `IPA3`, `SPECTRA_CAMERA`. My
+  current vendor stack really does sit on those downstream ABIs.
+- KernelSU is built in with SUSFS (`CONFIG_KSU=y`,
+  `CONFIG_KSU_SUSFS=y` and its feature set), pinned per the README
+  at a v3.3.1-advertising build with UAPI 6 — a downstream,
+  syscall-table-tampering integration, not a template for the
+  modern tree's built-in hooks.
+- Android basics I can mirror: `ANDROID_BINDERFS=y`, binder devices
+  `binder,hwbinder,vndbinder`, `SECURITY_SELINUX=y` + DEVELOP,
+  `NFC_NQ_PN80T=y`, UFS with QTI crypto, DWC3, QRTR/GLINK remoteproc
+  plumbing, WCD9xxx audio codec class, module signing off.
+
+What it does **not** give me: no DTB/DTBO to diff (my live FDT
+measurements remain the device-tree source of truth — panel, touch,
+board-id `<46 0>`, reserved memory), no ramdisk/init sequence to
+copy, no module inventory (there are none), and no firmware. The
+"unknown" rows it settles are fingerprint/fast-charge chip identity
+and the exact downstream config; camera, fingerprint, modem RIL,
+enforcing SELinux and suspend stay blocked exactly as inventoried.
+
+First build step taken from these findings: my `sweet-k6a.config`
+fragment was aligned to the downstream inventory where a mainline
+equivalent exists — NFC (NXP NCI I2C, was `=m`), WCD937x codec
+(was `=m`), binderfs (was off), and SELinux present-but-permissive
+(was absent entirely) are now built in, with their dependencies.
+That closes config gaps the downstream image exposed; it does not
+make any blocked subsystem work. The aligned fragment builds:
+Image 36,735,488 B, sweet_k6a DTB unchanged at 93,647 B, with
+touch/Wi-Fi/charging/audio/IPA/Venus still built in.
+
 ## Honest verdict
 
 A full version in the Route B sense is buildable as a long project:

@@ -386,10 +386,10 @@ index 000000000..a619e6a41
 +};
 diff --git a/arch/arm64/configs/sweet-k6a.config b/arch/arm64/configs/sweet-k6a.config
 new file mode 100644
-index 000000000..e77d2599f
+index 000000000..89827b0c2
 --- /dev/null
 +++ b/arch/arm64/configs/sweet-k6a.config
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,65 @@
 +# Xiaomi Redmi Note 12 Pro 4G (sweet_k6a) config fragment
 +# Applied on top of defconfig + sm7150.config:
 +#   make defconfig sm7150.config sweet-k6a.config
@@ -421,6 +421,27 @@ index 000000000..e77d2599f
 +
 +# Speaker amps
 +CONFIG_SND_SOC_AW88261=y
++
++# Audio codec (WCD937x, downstream CONFIG_SND_SOC_WCD937X class)
++CONFIG_SOUNDWIRE=y
++CONFIG_SND_SOC_WCD937X_SDW=y
++CONFIG_SND_SOC_WCD937X=y
++
++# NFC (downstream CONFIG_NFC_NQ_PN80T=y; mainline NXP NCI over I2C)
++CONFIG_NFC=y
++CONFIG_NFC_NCI=y
++CONFIG_NFC_NXP_NCI=y
++CONFIG_NFC_NXP_NCI_I2C=y
++
++# Android binderfs (downstream CONFIG_ANDROID_BINDERFS=y)
++CONFIG_ANDROID_BINDERFS=y
++
++# SELinux present but permissive on the mainline-Android route
++# (downstream CONFIG_SECURITY_SELINUX=y + DEVELOP)
++CONFIG_AUDIT=y
++CONFIG_SECURITY_NETWORK=y
++CONFIG_SECURITY_SELINUX=y
++CONFIG_SECURITY_SELINUX_DEVELOP=y
 +
 +# Dependencies that otherwise cap the above at =m
 +CONFIG_RFKILL=y
