@@ -1,0 +1,135 @@
+# Full version: what compatibility I have to build myself
+
+I rejected testing the minimal candidate. It prints on the panel and
+nothing else; if I could not get back to my system I could not live on
+it for an hour. What I want is a full version: my phone booting
+Android on the modern kernel, usable enough to continue on temporarily
+if restoring the original fails. This page is the honest inventory of
+what that takes, subsystem by subsystem, before I write compatibility
+code. Nothing here is claimed working; every line is sourced from the
+deep audit (`docs/deep-audit.md`), the driver matrix, and the DTS port
+measured against my own unit.
+
+## Two different meanings of "full", only one is buildable
+
+**Route A — modern kernel under my current crDroid system as-is.**
+My installed Android and its vendor partition were built against the
+4.14 downstream kernel ABI: KGSL GPU ioctls, SDE display, ION memory,
+qcacld Wi-Fi, Spectra camera, downstream IPA, TEE-bound fingerprint.
+None of those interfaces exist in the modern tree, and the closed
+vendor binaries cannot be recompiled. Making them run would mean
+re-implementing each downstream ABI as a shim inside a modern kernel —
+several of them (ION, KGSL, camera techpack) are effectively whole
+downstream subsystems. I judge this route not buildable by one person
+in reasonable time, and I will not pretend otherwise.
+
+**Route B — modern kernel with an Android adapted to it.**
+This is the LineageOS mi7150-mainline pattern that already exists for
+davinci (same SM7150 family): mainline kernel, open HALs (Mesa
+freedreno graphics, minigbm, tinyhal audio, mainline sensors), vendor
+firmware extracted from my own device, a new `sweet_k6a_mainline`
+device directory mirroring `davinci_mainline`. This route is real
+work, not a shim fantasy — but "full" on this route still has named
+holes (camera, fingerprint, fast charging, enforcing SELinux,
+suspend), listed below. Whether the result is usable enough to live
+on temporarily is my call once the holes are in front of me, not a
+promise made here.
+
+## Compatibility inventory
+
+Status key: **exists** = mainline driver/integration already there;
+**shim** = I can plausibly write the missing glue myself;
+**blocked** = closed blob or missing driver, no honest path today;
+**unknown** = depends on inspecting a kernel image made for my device.
+
+| Subsystem | Status | What it needs / what blocks it |
+|---|---|---|
+| Init / ramdisk | shim | My boot image is header v2, page 4096, AVB verification disabled (measured). Route B needs its own ramdisk/init layout (remoteproc start, pd-mapper/rmtfs/tqftpserv, firmware symlinks) following the davinci pattern; reusing my crDroid ramdisk belongs to Route A and drags its module/vendor assumptions with it. |
+| SELinux policy | blocked (enforcing) / shim (permissive) | The existing mainline Android pattern runs SELinux permissive with connectivity BPF/SELinux patches. Enforcing policy against a modern kernel + open HALs is unwritten work with no template for this device. A temporarily-usable build would run permissive; that is a security downgrade I have to accept explicitly, not discover later. |
+| Vendor HAL interfaces | blocked (Route A) / exists-pattern (Route B) | Closed HALs expect downstream kernel ABI (ION, KGSL, SDE, qcacld). Route B replaces them with open HALs; each replacement is integration work, and some (camera, fingerprint) have no open replacement at all. |
+| Graphics / display | exists + shim | DRM/MSM + freedreno + Mesa + minigbm exist in the pattern. My panel variant driver (`xiaomi,k6-38-0e-0b`, DSC slice height 40, downstream init sequence) is written and builds; panel actually lighting up is still unproven. Android composer integration is davinci-pattern work. |
+| Touch | exists | My unit is Goodix gt9896 (measured), the supported variant; GTX8 driver built in, wiring measured from my live FDT. The other shipping touch variant has no driver — irrelevant for my unit, fatal for a general release. |
+| Wi-Fi | shim, biggest risk | ath10k_snoc exists; needs board/calibration firmware (my calibration variant name is still a naming-pattern guess), wlanmdsp from my device, QMI userspace, and Android Wi-Fi HAL/hostapd reconciliation. AP+STA concurrency unverified. This is the subsystem most likely to eat weeks. |
+| Modem / RIL / cellular data | blocked-to-unknown | Kernel side (QRTR/QMI, upstream IPA basic transport, remoteproc) exists; Android RIL assumes downstream ABI, cellular data under Android userspace on upstream IPA is unproven in every port I audited. Voice/SMS/data on Route B is an open research problem, not a porting task. |
+| Audio | shim | Mainline ASoC (q6asm/q6afe, AW88261 amps, WCD937x) + tinyhal exist in the pattern; UCM/ACDB calibration from my device, ADSP crash reports in existing ports. Speakers/mic plausibly reachable; call audio depends on modem path above. |
+| Camera | blocked | CAMSS core exists, no sensor nodes for this device class, vendor HAL + Spectra techpack + tuning blobs have no mainline equivalent. Writing sensor drivers + libcamera-style pipeline is a project of its own. Full version = no camera, unless that project gets done separately. |
+| Fingerprint | blocked | Vendor driver + TEE-bound HAL; no mainline driver, no open path. Full version = PIN/password only. |
+| Sensors | shim | Chips identified from firmware config names (ICM-4x6xx IMU, BU27030 light, QMC6308 magnetometer, SX932x SAR); mainline IIO drivers + sensors HAL pattern exist; per-chip DTS + registry config from my device still to write. ADSP sensor path has crash reports. |
+| Charging / battery | exists (basic) / blocked (fast) | PMIC SMB2 charger + QG fuel gauge built in; LN8000/BQ2597x fast-charge chips have no mainline driver, so charging caps around basic rates. Battery profile for my board still to confirm. Usable, slower. |
+| UFS storage | exists | Mainline UFS for the platform, built in; board-level verification still owed. My userdata encryption tied to the old system is a Route B install question, not a kernel one — a full version means its own install, not booting my current data untouched. |
+| USB | exists + shim | DWC3 built in; Android gadget configfs needs the uevent patch from the pattern. ADB/file transfer plausibly reachable. |
+| KernelSU-Next | shim | Built-in integration (`CONFIG_KSU=y`, kprobe hooks preferred) is documented for modern non-GKI kernels; needs audit against this exact tree and manager/ksud version match. Root is the least of the problems. |
+| Suspend / battery life | blocked (today) | The existing pattern ships suspend off by default. A temporarily-usable phone with no deep sleep drains fast; fixing suspend on this platform is upstream-grade work. |
+| Thermal | shim | Basic thermal zones exist; downstream LMH/BCL mitigation has no full mainline equivalent. Needs measurement before any daily-use claim. |
+| NFC | unknown | NFC hardware described in common DTS; secure-element GPIO path blocked in audit; basic NFC untested on this board. |
+| NPU | blocked, irrelevant | No mainline SM7150 NPU driver; nothing in a full Android depends on it. Stays out. |
+
+## Reverse-engineering plan for a kernel made for my device
+
+I offered to send a kernel built for my device (boot image or kernel
+zip) so its contents can be inspected. Here is exactly what I will
+extract from it, in a sandboxed parser, and what each artifact can
+and cannot teach. The raw image and anything decompiled from it stay
+off this public repository; only facts and values land here. No
+firmware blobs get published.
+
+1. **Container first.** If it is a zip: list entries, read the install
+   script to learn which partitions it writes (boot only? dtbo?
+   vbmeta?) and whether it is AnyKernel-style (ramdisk-preserving) or
+   a full boot image. That alone tells me how its author expects it
+   to coexist with my system. If it is a boot image: header version,
+   page size, kernel/ramdisk/DTB sizes and offsets, cmdline, os
+   version/patch level — compared against my measured values
+   (header v2, page 4096, AVB disabled).
+2. **Kernel config.** Look for IKCONFIG (`/proc/config.gz` payload
+   embedded in the Image). If present: the exact defconfig the author
+   used — which downstream drivers, which Android options, whether
+   KernelSU is built in. If absent: config stays unknown and I say so.
+3. **Ramdisk.** Unpack and inventory: init scripts, module list and
+   load order (`modules.load`), firmware paths it expects, SELinux
+   policy presence. This teaches how the downstream system brings up
+   remoteprocs and HALs — the sequence Route B init has to reproduce
+   with open parts. It does not give me code I can reuse in the
+   modern tree.
+4. **Device tree.** Decompile the DTB/DTBO and diff against my live
+   FDT values and my ported DTS: panel/touch nodes, reserved memory,
+   firmware names, charger/battery profile, sensor wiring. Values and
+   facts only; the decompiled tree is not published.
+5. **Kernel image itself.** Version string, build metadata, and —
+   only if symbols are present — symbol names to confirm which
+   downstream subsystems are compiled in (KGSL, ION, qcacld, Spectra).
+   No disassembly-based reimplementation is planned: a downstream
+   binary cannot teach me how to write mainline drivers, and copying
+   its behavior blob-for-blob is neither feasible nor the goal.
+6. **Modules.** If the package carries `.ko` files: names, vermagic,
+   and which subsystems they cover. They cannot load on the modern
+   kernel (different ABI/KMI); their value is purely as an inventory
+   of what the downstream system considers modular.
+
+What this inspection settles: exact downstream configuration and
+bring-up sequence for my device, confirmation of firmware layout and
+names, and which of my "unknown" rows above become facts. What it
+cannot settle: any blocked row. Camera, fingerprint, modem RIL and
+enforcing SELinux stay blocked no matter what the image contains,
+because the missing piece is open driver/HAL code, not information
+about my hardware.
+
+## Honest verdict
+
+A full version in the Route B sense is buildable as a long project:
+display, touch, storage, USB, basic charging, audio, sensors and
+root are exists/shim work following an existing pattern; Wi-Fi is the
+biggest risk; modem data, camera, fingerprint, fast charging,
+enforcing SELinux and suspend are blocked or unproven today, so the
+result would be a phone I could use temporarily for basics — not a
+replacement for my current system, and not something I should flash
+expecting everything to work. Route A (modern kernel under my
+current crDroid untouched) is not buildable by me and I will not
+claim it.
+
+Order of work if I go Route B: inspect the sent kernel image first
+(facts before code), then Android device directory + ramdisk/init,
+then display/touch bring-up behind the backup gate, then Wi-Fi, then
+the rest in inventory order. The minimal candidate stays on hold;
+nothing gets written to my phone until the backup gate passes
+(off-phone copy verified) and I give a separate explicit decision.
