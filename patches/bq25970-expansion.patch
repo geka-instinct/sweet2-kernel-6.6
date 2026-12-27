@@ -1,0 +1,200 @@
+diff --git a/Documentation/devicetree/bindings/power/supply/bq25980.yaml b/Documentation/devicetree/bindings/power/supply/bq25980.yaml
+index 0b5d005dc..a96729f78 100644
+--- a/Documentation/devicetree/bindings/power/supply/bq25980.yaml
++++ b/Documentation/devicetree/bindings/power/supply/bq25980.yaml
+@@ -25,6 +25,7 @@ properties:
+       - ti,bq25980
+       - ti,bq25975
+       - ti,bq25960
++      - ti,bq25970
+ 
+   reg:
+     maxItems: 1
+diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
+index a619e6a41..1af2c5801 100644
+--- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
++++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
+@@ -222,14 +222,55 @@ touchscreen: goodix@5d {
+ 	};
+ };
+ 
++/ {
++	/* Conservative monitored-battery limits for the charge pumps
++	 * below: 4 A / 4.4 V until the stock charge profile is measured
++	 * and policy exists. Stock BAT OVP threshold is 4.575 V. */
++	battery: battery {
++		compatible = "simple-battery";
++		constant-charge-current-max-microamp = <4000000>;
++		constant-charge-voltage-max-microvolt = <4400000>;
++	};
++};
++
++/* Dual TI BQ2597x charge pumps, measured on my unit (2026-12-27):
++ * bq2597x-master and bq2597x-slave power supplies are live, LN8000
++ * is not populated. Stock tree: master ti,bq2597x-master at 0x66
++ * on qupv3_se9 (i2c9), IRQ gpio55; slave ti,bq2597x-slave at 0x66
++ * on qupv3_se4 (i2c4), IRQ gpio56. Note gpio56 is also the
++ * inherited mic-amp irq-gpio above; stock assigns it to the slave
++ * pump, so the mic-amp value needs re-verification. First
++ * enablement is clamped: 2 A bus OCP, 12.0 V bus OVP (stock
++ * threshold), no bypass, policy not yet rebuilt. */
+ &i2c9 {
+ 	clock-frequency = <100000>;
+ 	status = "okay";
+ 
+ 	/* ovti,wl2866d (cam regulator) @ 28 */
+-	/* lionsemi,ln8000 (charger) @ 51 */
++	/* lionsemi,ln8000 (charger) @ 51 -- not populated on my unit */
+ 	/* awinic,aw8624 (haptics) @ 5a */
+-	/* ti,bq2597x (charger) @ 66 */
++	bq25970_master: charger@66 {
++		compatible = "ti,bq25970";
++		reg = <0x66>;
++		interrupts-extended = <&tlmm 55 IRQ_TYPE_LEVEL_LOW>;
++		ti,sc-ocp-limit-microamp = <2000000>;
++		ti,sc-ovp-limit-microvolt = <12000000>;
++		monitored-battery = <&battery>;
++	};
++};
++
++&i2c4 {
++	clock-frequency = <100000>;
++	status = "okay";
++
++	bq25970_slave: charger@66 {
++		compatible = "ti,bq25970";
++		reg = <0x66>;
++		interrupts-extended = <&tlmm 56 IRQ_TYPE_LEVEL_LOW>;
++		ti,sc-ocp-limit-microamp = <2000000>;
++		ti,sc-ovp-limit-microvolt = <12000000>;
++		monitored-battery = <&battery>;
++	};
+ };
+ 
+ &ipa {
+diff --git a/drivers/power/supply/bq25980_charger.c b/drivers/power/supply/bq25980_charger.c
+index eced3aecc..493ad7df3 100644
+--- a/drivers/power/supply/bq25980_charger.c
++++ b/drivers/power/supply/bq25980_charger.c
+@@ -38,6 +38,7 @@ enum bq25980_id {
+ 	BQ25980,
+ 	BQ25975,
+ 	BQ25960,
++	BQ25970,
+ };
+ 
+ struct bq25980_chip_info {
+@@ -72,6 +73,8 @@ struct bq25980_chip_info {
+ 
+ 	int batocp_def;
+ 	int batocp_max;
++	int batocp_step;
++	int batocp_offset;
+ };
+ 
+ struct bq25980_init_data {
+@@ -380,8 +383,9 @@ static int bq25980_get_const_charge_curr(struct bq25980_device *bq)
+ 	if (ret)
+ 		return ret;
+ 
+-	return (batocp_reg_code & BQ25980_BATOCP_MASK) *
+-						BQ25980_BATOCP_STEP_uA;
++	return ((batocp_reg_code & BQ25980_BATOCP_MASK) *
++						bq->chip_info->batocp_step) +
++						bq->chip_info->batocp_offset;
+ }
+ 
+ static int bq25980_set_const_charge_curr(struct bq25980_device *bq, int batocp)
+@@ -392,7 +396,8 @@ static int bq25980_set_const_charge_curr(struct bq25980_device *bq, int batocp)
+ 	batocp = max(batocp, BQ25980_BATOCP_MIN_uA);
+ 	batocp = min(batocp, bq->chip_info->batocp_max);
+ 
+-	batocp_reg_code = batocp / BQ25980_BATOCP_STEP_uA;
++	batocp_reg_code = (batocp - bq->chip_info->batocp_offset) /
++						bq->chip_info->batocp_step;
+ 
+ 	ret = regmap_update_bits(bq->regmap, BQ25980_BATOCP,
+ 				BQ25980_BATOCP_MASK, batocp_reg_code);
+@@ -987,6 +992,8 @@ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 
+ 		.batocp_def = BQ25980_BATOCP_DFLT_uA,
+ 		.batocp_max = BQ25980_BATOCP_MAX_uA,
++		.batocp_step = BQ25980_BATOCP_STEP_uA,
++		.batocp_offset = 0,
+ 	},
+ 
+ 	[BQ25975] = {
+@@ -1018,6 +1025,8 @@ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 
+ 		.batocp_def = BQ25980_BATOCP_DFLT_uA,
+ 		.batocp_max = BQ25980_BATOCP_MAX_uA,
++		.batocp_step = BQ25980_BATOCP_STEP_uA,
++		.batocp_offset = 0,
+ 	},
+ 
+ 	[BQ25960] = {
+@@ -1049,6 +1058,48 @@ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 
+ 		.batocp_def = BQ25960_BATOCP_DFLT_uA,
+ 		.batocp_max = BQ25960_BATOCP_MAX_uA,
++		.batocp_step = BQ25980_BATOCP_STEP_uA,
++		.batocp_offset = 0,
++	},
++	/* BQ25970 (BQ2597x family): thresholds verified against Xiaomi's
++	 * published bq25970_reg.h (sweet_k6a-r-oss), not cloned from
++	 * BQ25975. Register encodings differ: BAT OVP base 3.475 V step
++	 * 25 mV mask 0x3F, BAT OCP base 2 A step 100 mA, BUS OVP base
++	 * 5.95 V step 50 mV mask 0x7F, BUS OCP base 1 A step 250 mA
++	 * mask 0x0F (max 4.75 A). Stock thresholds on my unit: BAT OVP
++	 * 4.575 V, BUS OVP 12.0 V, BUS OCP 3.5 A. Defaults stay clamped
++	 * for first enablement: 2 A bus / 4 A battery. */
++	[BQ25970] = {
++		.model_id = BQ25970,
++		.regmap_config = &bq25975_regmap_config,
++
++		.busocp_def = 2000000,
++		.busocp_sc_min = 1000000,
++		.busocp_sc_max = 4750000,
++		.busocp_byp_min = 1000000,
++		.busocp_byp_max = 4750000,
++
++		.busovp_sc_def = 12000000,
++		.busovp_byp_def = 12000000,
++		.busovp_sc_step = 50000,
++		.busovp_sc_offset = 5950000,
++		.busovp_byp_step = 50000,
++		.busovp_byp_offset = 5950000,
++		.busovp_sc_min = 5950000,
++		.busovp_sc_max = 12300000,
++		.busovp_byp_min = 5950000,
++		.busovp_byp_max = 12300000,
++
++		.batovp_def = 4575000,
++		.batovp_max = 5050000,
++		.batovp_min = 3475000,
++		.batovp_step = 25000,
++		.batovp_offset = 3475000,
++
++		.batocp_def = 4000000,
++		.batocp_max = 6000000, /* conservative cap; stock disables BAT OCP */
++		.batocp_step = 100000,
++		.batocp_offset = 2000000,
+ 	},
+ };
+ 
+@@ -1269,6 +1320,7 @@ static const struct i2c_device_id bq25980_i2c_ids[] = {
+ 	{ .name = "bq25980", .driver_data = BQ25980 },
+ 	{ .name = "bq25975", .driver_data = BQ25975 },
+ 	{ .name = "bq25960", .driver_data = BQ25960 },
++	{ .name = "bq25970", .driver_data = BQ25970 },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(i2c, bq25980_i2c_ids);
+@@ -1277,6 +1329,7 @@ static const struct of_device_id bq25980_of_match[] = {
+ 	{ .compatible = "ti,bq25980", .data = (void *)BQ25980 },
+ 	{ .compatible = "ti,bq25975", .data = (void *)BQ25975 },
+ 	{ .compatible = "ti,bq25960", .data = (void *)BQ25960 },
++	{ .compatible = "ti,bq25970", .data = (void *)BQ25970 },
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(of, bq25980_of_match);
