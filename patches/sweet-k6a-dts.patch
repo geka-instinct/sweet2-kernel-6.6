@@ -12,10 +12,10 @@ index 237eba17e..32a0cea11 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= sm7225-fairphone-fp4.dtb
 diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
 new file mode 100644
-index 000000000..91e434fba
+index 000000000..a619e6a41
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet-k6a.dts
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,368 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
@@ -286,12 +286,29 @@ index 000000000..91e434fba
 +	 * up. That variant now exists in the AMS667YR01 driver under
 +	 * the xiaomi,k6-38-0e-0b compatible below: slice height 40
 +	 * and the downstream init/off sequences transcribed. It is
-+	 * build-proven only, not panel-proven. Stock supplies are vddio 1.9 V + vdda-3p3 3.0 V plus
-+	 * PMIC lab/ibb; the fixed vsn/vsp below are inherited. */
++	 * build-proven only, not panel-proven.
++	 *
++	 * Supplies, checked against my unit's stock tree (2026-12-27):
++	 * this panel's stock supply set has exactly two entries, vddio
++	 * at 1.9 V and vdda-3p3 at 3.0 V — no lab/ibb entries at all,
++	 * despite the set's name. So the panel does not use the PMIC
++	 * lab/ibb rails, and the fixed vsn/vsp below are dummy rails
++	 * that only satisfy the driver, which is the correct model.
++	 * The inherited vdd3p3 rail is already pinned at exactly
++	 * 3.0 V in the common file; the vddio rail range includes
++	 * 1.9 V and is pinned to it below. Which physical LDOs these
++	 * are is still inherited from sweet, not measured. */
 +	compatible = "xiaomi,k6-38-0e-0b", "samsung,ams667yr01";
 +
 +	vsn-supply = <&vreg_ibb>;
 +	vsp-supply = <&vreg_lab>;
++};
++
++/* Stock vddio for this panel is exactly 1.9 V; pin the inherited
++ * rail (range 1.696-1.904 V, panel is its only consumer) to it. */
++&vreg_l13a_1p8 {
++	regulator-min-microvolt = <1900000>;
++	regulator-max-microvolt = <1900000>;
 +};
 +
 +&q6afedai {
@@ -307,6 +324,15 @@ index 000000000..91e434fba
 +	};
 +};
 +
++/*
++ * No NPU node: the stock tree loads firmware "npu" through a
++ * downstream pil-tz-generic node (PAS id 23, 0x9800000), and the
++ * reserved-memory region for it is already described. Mainline has
++ * no SM7150 NPU remoteproc driver or binding to attach it to, so
++ * adding a node would describe hardware nothing can drive. It
++ * stays out until a driver exists; nothing else depends on it
++ * for a first boot.
++ */
 +&remoteproc_adsp {
 +	firmware-name = "qcom/sm7150/xiaomi/sweet_k6a/adsp.mbn";
 +};
@@ -358,6 +384,56 @@ index 000000000..91e434fba
 +	 * convention and still need the extracted layout unified. */
 +	qcom,ath10k-calibration-variant = "xiaomi_sweet_k6a";
 +};
+diff --git a/arch/arm64/configs/sweet-k6a.config b/arch/arm64/configs/sweet-k6a.config
+new file mode 100644
+index 000000000..e77d2599f
+--- /dev/null
++++ b/arch/arm64/configs/sweet-k6a.config
+@@ -0,0 +1,44 @@
++# Xiaomi Redmi Note 12 Pro 4G (sweet_k6a) config fragment
++# Applied on top of defconfig + sm7150.config:
++#   make defconfig sm7150.config sweet-k6a.config
++#
++# The platform fragment leaves several drivers this phone needs as
++# modules. A first boot test runs an Image with no module tree
++# deployed, so anything needed to see, touch, charge, store or
++# network must be built in. Everything else stays as the platform
++# fragment has it.
++
++# Touch events reach userspace through evdev
++CONFIG_INPUT_EVDEV=y
++
++# Wi-Fi (ath10k SNOC, integrated modem WLAN)
++CONFIG_ATH10K_SNOC=y
++
++# Charging and fuel gauge (PM6150)
++CONFIG_CHARGER_QCOM_SMB2=y
++CONFIG_BATTERY_QCOM_QG=y
++
++# Remote processors (ADSP/CDSP/MPSS PAS) and IPA
++CONFIG_QCOM_Q6V5_PAS=y
++CONFIG_QCOM_Q6V5_ADSP=y
++CONFIG_QCOM_Q6V5_MSS=y
++CONFIG_QCOM_IPA=y
++
++# Video codec (Venus)
++CONFIG_VIDEO_QCOM_VENUS=y
++
++# Speaker amps
++CONFIG_SND_SOC_AW88261=y
++
++# Dependencies that otherwise cap the above at =m
++CONFIG_RFKILL=y
++CONFIG_CFG80211=y
++CONFIG_MAC80211=y
++CONFIG_ATH10K=y
++CONFIG_MEDIA_SUPPORT=y
++CONFIG_SOUND=y
++CONFIG_SND=y
++CONFIG_SND_SOC=y
++CONFIG_QCOM_RPROC_COMMON=y
++CONFIG_QCOM_SYSMON=y
++CONFIG_RPMSG_QCOM_GLINK_SMEM=y
 diff --git a/drivers/gpu/drm/panel/panel-samsung-ams667yr01.c b/drivers/gpu/drm/panel/panel-samsung-ams667yr01.c
 index 60ead8b17..7f030fd1a 100644
 --- a/drivers/gpu/drm/panel/panel-samsung-ams667yr01.c

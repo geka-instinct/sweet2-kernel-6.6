@@ -83,8 +83,9 @@ What differs, and matters:
   and init) is likely needed before this panel lights up. I am not
   copying the stock command blobs into this repository.
 - Stock ESD irq is tlmm gpio32; the mainline driver does not use ESD.
-- Stock panel supplies are vddio 1.9 V and vdda-3p3 3.0 V plus PMIC
-  lab/ibb, where the port inherits fixed 6 V vsn/vsp regulators.
+- Stock panel supplies are vddio 1.9 V and vdda-3p3 3.0 V, with no
+  lab/ibb entries (corrected 2026-12-27, see the supplies audit
+  below); the port's fixed 6 V vsn/vsp regulators are dummy rails.
 - Stock firmware names are bare (`adsp`, `cdsp`, `modem`, `venus`,
   `npu`, `ipa_fws`, `a615_zap`). The `qcom/sm7150/xiaomi/sweet_k6a/`
   paths in the DTS are the mainline convention; the extracted layout
@@ -179,5 +180,56 @@ extracted layout from my own device has to be unified with.
 | `cdsp` | `qcom/sm7150/xiaomi/sweet_k6a/cdsp.mbn` | CDSP remoteproc |
 | `modem` | `qcom/sm7150/xiaomi/sweet_k6a/modem.mbn` | MPSS remoteproc |
 | `venus` | `qcom/sm7150/xiaomi/sweet_k6a/venus.mbn` | Venus |
-| `npu` | — no node in this port yet — | stock-only so far |
+| `npu` | — no node: no mainline SM7150 NPU driver/binding exists — | Hexagon NPU, stock PAS id 23; reserved memory already described |
 | (none in stock) | `xiaomi_sweet_k6a` ath10k calibration variant | **guess**: stock WLAN is integrated modem WLAN with no calibration reference, so this name follows the naming pattern only and is unverified |
+
+## Seventh firmware name, panel supplies, config audit (2026-12-27)
+
+The seventh stock firmware name is `npu`: the stock tree loads it
+through a downstream `pil-tz-generic` node (PAS id 23) for the
+Hexagon NPU block, and its reserved-memory region is already
+described in this port. Mainline has no SM7150 NPU remoteproc driver
+or binding, so there is nothing to attach a node to; adding one
+would describe hardware nothing can drive. It stays out, documented
+in the DTS, until a driver exists. Nothing needed for a first boot
+depends on it.
+
+Panel supplies, checked entry by entry against my unit's stock
+tree: this panel's stock supply set has exactly two entries —
+`vddio` at 1.9 V and `vdda-3p3` at 3.0 V — and no lab/ibb entries
+at all, despite the set's name. So the panel does not use the PMIC
+lab/ibb rails and the fixed vsn/vsp regulators in the DTS are dummy
+rails that only satisfy the driver, which is the correct model, not
+a guess. The inherited vdd3p3 rail is already pinned at exactly
+3.0 V; the inherited vddio rail's range includes 1.9 V and the DTS
+now pins it there (the panel is its only consumer). Which physical
+LDOs these are remains inherited from sweet, not measured.
+
+Config audit: panel variant driver, Goodix GTX8 touch, DSC helper,
+WLED backlight, UFS and DWC3 USB were already built in. But ath10k
+SNOC, the SMB2 charger, the QG fuel gauge, the Q6V5 PAS/ADSP/MSS
+remoteprocs, IPA, Venus, the AW88261 speaker amps and evdev were
+modules — useless in an Image-only first boot test with no module
+tree deployed. `arch/arm64/configs/sweet-k6a.config` (in the patch)
+now builds those in, including the dependencies that capped them at
+`=m` (rfkill, media/sound cores, rproc-common, sysmon, glink-smem):
+
+```
+make O=out ARCH=arm64 LLVM=1 defconfig sm7150.config sweet-k6a.config
+make O=out ARCH=arm64 LLVM=1 -j2 Image dtbs
+```
+
+Build result: `Image` 42,019,328 bytes, SHA-256
+`36321012506c3ee67306b48588becb075fdd82e35c412052f2dd0aed1f5f3d52`
+(bigger than the previous build because the drivers above are now
+inside it); `sm7150-xiaomi-sweet-k6a.dtb` 93,647 bytes, SHA-256
+`7a62346ccd8ed29c15efaab8aceb93e2c89d2c495f7826f68d669da157f5a687`;
+407 DTBs. Still enabled but unusable on this phone, inherited from
+the platform fragment and left alone for now: other phones' panel
+drivers (sunfish, davinci), ath11k and wcn36xx Wi-Fi, and hundreds
+of HID/gamepad modules. Trimming those is a size cleanup, not a
+boot blocker.
+
+The backup gate checklist is written down in `docs/backup-gate.md`.
+Passing it still does not start a boot test; that needs its own
+explicit decision.
