@@ -1,0 +1,91 @@
+# Kernel package structure, learned from three sweet2 kernels
+
+I sent myself three kernels built for my device (Nothing, reforge,
+Glade) to learn what files a sweet2 kernel package actually needs,
+verify compatibility, and apply that structure to my modern kernel.
+Any 7.x satisfies my requirement; my tree is 7.1, so no version
+change. The three zips were inspected read-only, scripts read and
+never executed; no third-party files or firmware are published here,
+only the structure facts.
+
+## Required-files manifest
+
+| File | Class | Proven by |
+|---|---|---|
+| `anykernel.sh` (AnyKernel3 properties + install logic) | required | all three |
+| `META-INF/com/google/android/update-binary` | required | all three |
+| `META-INF/com/google/android/updater-script` (`#MAGISK`) | required | all three |
+| `tools/ak3-core.sh`, `busybox`, `magiskboot`, `magiskpolicy`, `fec`, `httools_static`, `lptools_static`, `snapshotupdater_static` | required | all three |
+| `Image.gz` (gzip kernel image) | required | all three |
+| `banner`, `LICENSE` | required | all three |
+| `dtb.img` + `dtbo.img` | required for downstream kernels | reforge, Glade (Nothing ships neither and preserves stock DTB/overlay) |
+| ramdisk in zip | forbidden/absent | none ship one; installer preserves the installed ramdisk (`RAMDISK_COMPRESSION=auto`) |
+| `.ko` modules | absent | `do.modules=0` in all three; everything built in (0 modules in Nothing/reforge configs, 2 in Glade) |
+| device check | required | reforge/Glade `do.devicecheck=1` (sweet/sweet_k6a/sweet2); Nothing stricter via own scripts (model number + ROM type) |
+| partitions written | boot only (Nothing); boot+dtbo (reforge/Glade) | `BLOCK=.../by-name/boot`, `IS_SLOT_DEVICE=0` (A-only, matches my measured layout) |
+| `README.md`, extra check scripts | optional | Nothing only |
+
+## Applied to my 7.1 build
+
+I assembled the same structure locally (not published):
+`NOT-FOR-FLASHING-sweet2-kernel-7.1.zip`, 17,832,667 bytes, sha256
+`a3e009e9532d95b3b4c442058a502a4cecd9c894ed9314fef3e24c3bf74f9057`,
+21 entries: AnyKernel3 layout, my `Image.gz` (14,846,216 bytes from
+the 36,735,488-byte Image), `dtb.img` = my sweet-k6a DTB (93,647
+bytes), no modules, ramdisk preserved by design, boot partition
+only, strict device check (codename sweet2/sweet_k6a AND model
+2209116AG).
+
+**dtbo decision:** no `dtbo.img` is shipped. My DTS is a full DTB;
+the stock dtbo overlay was written against the downstream tree and
+conflicts with the modern one (known from every SM7150 mainline
+port). Shipping the stock overlay would corrupt the modern tree;
+shipping an invented empty overlay is unproven. So the package
+states the conflict and the installer aborts before writing
+anything: NOT FOR FLASHING until a full-version Android exists, the
+off-phone backup is verified, dtbo handling (erase vs replace) is
+decided with evidence, and I explicitly approve a first test.
+
+## Compatibility verification vs the three
+
+Config counts: theirs 1,684–1,805 built-in, ~0 modules; mine 2,012
+built-in, 685 modules (platform defconfig breadth — boot-critical
+drivers are built in, the module tail is non-critical breadth that
+a full-version config trim should cut, since the package ships no
+modules).
+
+Present in both, built in: DRM/MSM display, UFS, DWC3 USB, binder,
+cfg80211, QRTR, SELinux, F2FS/EROFS, evdev touch input.
+Mine built in where downstream uses its own stack: Goodix GTX8
+touch, ath10k_snoc Wi-Fi + mac80211, QCOM IPA, remoteproc/Q6V5,
+QCOM QG fuel gauge.
+Theirs built in, absent in mine (downstream ABI, cannot carry
+over): ION, ashmem, Spectra camera, KernelSU+susfs (mine: not yet
+integrated — shim work), KGSL/qcacld equivalents.
+Mine as module, should be built in for a module-less package:
+overlayfs, dm-verity, sound SoC core. These are closable by config
+fragment; they are not boot blockers for a kernel-only package but
+are blockers for a full Android that expects them before modules
+could load.
+
+DTB values match measured device facts (board-id 46,0; panel
+k6-38-0e-0b; Goodix gt9896) and agree with the reforge/Glade
+overlays. Header/cmdline facts are recorded in
+`docs/first-boot-test.md` (header v2, page 4096, AVB disabled).
+
+## Gap list, boot-criticality order
+
+1. dtbo handling undecided (stock overlay vs modern DTB) — blocks
+   any boot test design.
+2. No full-version Android yet (device directory + ramdisk) —
+   blocks "usable if restore fails", my stated requirement.
+3. KernelSU-Next not integrated in my tree yet.
+4. overlayfs/dm-verity/sound as modules in a module-less package —
+   config-fragment fix.
+5. Camera, fingerprint, modem data, fast charging, suspend —
+   blocked, as recorded in `docs/full-version-compatibility.md`.
+
+Verdict: the package now matches the required structure of a sweet2
+kernel zip, with the dtbo gap named and the installer refusing to
+flash. Structure is solved; full-version Android is the remaining
+work, not packaging.
