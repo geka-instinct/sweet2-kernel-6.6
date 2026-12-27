@@ -190,6 +190,47 @@ make any blocked subsystem work. The aligned fragment builds:
 Image 36,735,488 B, sweet_k6a DTB unchanged at 93,647 B, with
 touch/Wi-Fi/charging/audio/IPA/Venus still built in.
 
+## Three downstream kernels compared (2026-12-27)
+
+I sent two more kernels made for my device — the reforge build my
+phone actually runs (`4.14.357-reforge`) and Glade v1.1-susfs — and
+both were inspected the same sandboxed way. All three are the same
+downstream 4.14.357 base family; the hardware config is effectively
+identical across them (both touch variants, FPC1540 fingerprint,
+LN8000+BQ2597x fast charging, PN80T NFC, Spectra, qcacld, IPA3,
+KGSL, ION all `=y` in all three). The differences are installer
+discipline, tuning, and KernelSU flavor — not hardware coverage.
+
+| | Nothing v3 TEST | reforge (running on my phone) | Glade v1.1-susfs |
+|---|---|---|---|
+| Installer | AnyKernel3, Image.gz only | AnyKernel3, Image.gz + dtb.img + dtbo.img | AnyKernel3, Image.gz + dtb.img + dtbo.img |
+| Partitions written | boot only; ramdisk/DTB/DTBO/cmdline preserved | boot + dtbo; ramdisk preserved, DTB repacked into boot | boot + dtbo; ramdisk preserved, DTB repacked into boot |
+| Device check | exact model 2209116AG + ROM-base gate, fail-closed | generic sweet/sweet_k6a/sweet2 names | generic sweet/sweet_k6a/sweet2 names |
+| Kernel | 4.14.357-Nothing-sweet2, Clang 14, **never booted** per its README | 4.14.357-reforge, Neutron Clang 24, built 2026-11-20 | 4.14.357-glade (dirty tree), Clang 23 |
+| Config | 1,701 built-in, 0 modules; performance governor default | 1,684 built-in, 0 modules; schedutil default, zen I/O scheduler | 1,805 built-in, 2 stray modules (USB GSPCA, MMC test); schedutil + custom moonbeam governor, WALT, maple I/O, module signing on |
+| KernelSU | built-in + SUSFS v2.4.0, version 32731, syscall-table tampering | built-in + SUSFS v2.4.0, version 32737 | built-in + SUSFS v2.3.0, try-umount feature |
+| Ramdisk/modules | none shipped, installed ramdisk kept | none shipped, installed ramdisk kept | none shipped, installed ramdisk kept |
+| DTB/DTBO | none shipped | base SDMMAGPIE DTB + SWEET overlay, board-id `<46 0>` | same structure, board-id `<46 0>` |
+
+The reforge and Glade overlays both carry model `SWEET`, board-id
+`<0x2e 0>` = `<46 0>` — exactly my measured value — and both panel
+variants including my `xiaomi k6 38 0e 0b`, plus both touch nodes
+(gt9896 and focaltech fts_K6). That independently confirms the
+values my port measured from my own unit; nothing in either overlay
+contradicts them. Their base DTBs are SoC-level SDMMAGPIE trees, so
+the board identity lives in the overlay — which is also why the
+bootloader overlay behavior matters for any modern-kernel test.
+
+Which is most correct/complete for my device: **reforge**, by
+evidence rather than by feature list — it is the one actually
+running my phone today, its config is the leanest of the three, and
+its KernelSU/SUSFS versions are the newest measured. Nothing has
+the strictest installer but its base has never booted. Glade is the
+most feature-loaded (WALT, custom governor, module signing) and
+the largest image, built from a dirty tree, with the oldest SUSFS
+of the three. For the modern-kernel work, all three teach the same
+hardware facts; none of them changes a blocked row.
+
 ## Honest verdict
 
 A full version in the Route B sense is buildable as a long project:
