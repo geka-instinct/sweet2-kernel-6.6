@@ -481,3 +481,102 @@ Gaps by name: root approval, truncated firmware names above,
 board-2.bin variant entry, AOSP tree for HAL packages,
 pd-mapper/rmtfs/tqftpserv, camera/fingerprint/fast-charge/
 suspend (blocked). Package stays NOT-FOR-FLASHING.
+
+## Root integrated, firmware listing completed (2026-12-27)
+
+I approved building from the audited cloned KernelSU-Next tree
+(local build only; the phone is untouched and this is not
+boot-test approval). Integration was done by hand from the
+already-cloned, already-audited tree — symlink
+`drivers/kernelsu`, one line each in `drivers/Makefile` and
+`drivers/Kconfig`, no setup script run, no network. The device
+config fragment gained `CONFIG_KPROBES=y`,
+`CONFIG_KPROBE_EVENTS=y`, `CONFIG_KSU=y`; the final `.config`
+carries all three plus `CONFIG_EXT4_FS=y` built in, no silent
+demotion. The build completed: KernelSU-Next v3.4.2 (version
+33772) compiled into `drivers/kernelsu/built-in.a`, Image is
+44,577,280 bytes, sha256
+76575048eec842662be466f779f3a0b2d426eb5ec75416b2b22d8cfec23988ae,
+device DTB unchanged at 93,647 bytes. The growth from the
+pre-root Image is the kprobes infrastructure the hooks need.
+The local package was rebuilt with the new Image.gz and stays
+NOT-FOR-FLASHING; the installer still aborts before writing.
+Root in the kernel is not root proven on the device: that
+waits for the full version, the backup gate with an off-phone
+copy verified, and my explicit boot-test approval.
+
+The truncated firmware listing is now completed on my unit.
+`firmware_mnt/image` remainder: many `bdwlan.*` board-data
+variants, `cardapp`, split CDSP `cdsp.b00`..`cdsp.b11` +
+`cdsp.mdt`, `cmnlib`/`cmnlib64`, `cpe_9340`, `eseservi`, FPC
+fingerprint trustlets `fpcswe`/`fpcswt`/`fpctuc`/`fsswe`,
+Goodix fingerprint trustlets `gfdav`/`gfpho`/`gftuc`,
+`gpeid`/`gpqese`/`gptest`, `haventkn`, HDCP
+`hdcp1`/`hdcp2p2`/`hdcpsrm`, `mfido`, `miriskm`, `mldapta`,
+`mlipay`, split modem `modem.b00`..`modem.b29` + `modem.mdt` +
+`modem_pr` + `modemr.jsn`/`modemuw.jsn`, `npu`, `otrpapp`,
+`qdsp6m.qdb`, `regdb.bin`, `rtic.mbn`, `secauth`, `securemm`,
+`smplap32`/`smplap64`, `soter64`, split video
+`venus.b00`..`venus.b04` + `venus.mdt`, `vsimapp`,
+`widevine.mbn`, `wlanmdsp.mbn`. So modem/venus/cdsp/adsp are
+split `.bNN`+`.mdt` images on this unit, not single `.mbn`
+files. Bluetooth: `bt_firmware/image` holds
+`apbtfw10/11.tlv`, `apnv10/11.bin`, `crbtfw11/20/21.tlv`,
+`crnv11/20/21.bin`. DSP: `dsp/adsp` holds audio modules,
+CHRE/sensor libraries and `fastrpc_shell_0`; `dsp/cdsp` holds
+`fastrpc_shell_3` and related. ACDB: `acdbdata/Forte` holds
+Bluetooth/Codec/General/Global/Handset/Hdmi/Headset/Speaker
+calibration plus workspace. Names only; no firmware was
+copied or published, and persist stays read-only.
+
+Gaps by name now: board-2.bin variant entry check, AOSP tree
+for HAL packages, pd-mapper/rmtfs/tqftpserv,
+camera/fingerprint/fast-charge/suspend (blocked), off-phone
+backup copy. Package stays NOT-FOR-FLASHING.
+
+## Wi-Fi calibration, coprocessors, HAL input (2026-12-27)
+
+Wi-Fi board entry checked against upstream linux-firmware
+`ath10k/WCN3990/hw1.0/board-2.bin` (893,528 bytes, entry names
+extracted): there is no `xiaomi_sweet` or `xiaomi_sweet_k6a`
+variant entry. Existing SNOC entries are generic
+(`qmi-board-id=67`, `qmi-board-id=ff`) and other vendors'
+variants. So my `qcom,ath10k-calibration-variant =
+"xiaomi_sweet_k6a"` currently matches nothing and ath10k would
+fall back to the generic entry for whatever qmi-board-id the
+chip reports — generic calibration, not my board's. The exact
+mechanism to fix it later: take my own `bd_k6agl.bin` from my
+device extraction and encode it into a local board-2.bin with
+ath10k-bdencoder under the name
+`bus=snoc,qmi-board-id=ff,qmi-chip-id=<id>,variant=xiaomi_sweet_k6a`
+(chip-id is only known once QMI reports it at runtime, or from
+the sibling's known value if proven identical). That file is
+built from my firmware, stays local, and is never published.
+
+Coprocessor services: DTS firmware paths
+(`qcom/sm7150/xiaomi/sweet_k6a/{adsp,cdsp,modem,venus}.mbn`)
+follow the mainline convention; my unit's stock images are
+split `.bNN`+`.mdt`, so extraction must reassemble/rename to
+the `.mbn` names or the paths must change — decided at
+extraction time, not guessed now. Config: remoteproc PAS/ADSP/
+MSS, IPA, QRTR, GLINK, QMI helpers and sysmon were already
+built in; QRTR_SMD, RPMSG_CHAR and RPMSG_CTRL were modules and
+are now built in via the device fragment (userspace
+pd-mapper/rmtfs/tqftpserv need them in a module-less package).
+Rebuilt locally: Image 40,710,656 bytes, sha256
+7c90768f0e1cff9d2678c2b76a444bfb1f2bbf2b64d9a524fc173776a3cc7feb,
+KSU still built in, DTB unchanged. WCNSS_PIL stays a module:
+SM7150 WLAN loads through the modem remoteproc + ath10k SNOC,
+not the legacy WCNSS PIL path.
+
+HAL build input, honestly: building Android HAL packages needs
+a full AOSP/LineageOS-mainline tree. That is roughly
+150-250 GB for source plus build output and wants 16 GB+ RAM;
+this workstation has 138 GB free, 7 GB RAM and 4 cores, so a
+full tree does not fit and a build would take days even if it
+did. Smallest realistic input is the LineageOS mainline
+manifest for the SM7150 sibling with a shallow/partial sync on
+bigger storage, or building only the HAL packages inside an
+existing sibling build environment. Until then HALs stay
+skeletons. Package stays NOT-FOR-FLASHING; no flashing, no
+phone writes, no firmware published.
