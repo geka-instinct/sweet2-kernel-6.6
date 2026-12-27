@@ -24,21 +24,18 @@ A candidate boot image is built locally from the current tree:
   image header's dtb field (not appended to the kernel, not in
   `dtbo`);
 - Android boot header version 2, page size 4096, standard
-  mkbootimg offsets, command line
-  `console=tty0 earlycon loglevel=7 ignore_loglevel panic=10`.
+  mkbootimg offsets, OS version field copied from my own boot
+  image (below), command line
+  `console=tty0 loglevel=7 ignore_loglevel panic=10 fbcon=rotate:0`.
 
 The candidate image is 42,123,264 bytes, well inside the 128 MiB
 boot partition, SHA-256
-`94c549b27aa516b67dfc061fa4b7b92eec7e9183c1a863307862e1e3dbd28df8`.
+`f91a0bb41ce53a78a2295eaddfcbb7eff59e48a5ce50e27f07b11443359a77fb`.
 It is a local build artifact, not published in this repository.
 
-## The one fact still to confirm from my own boot image
+## Measured on my own boot image (2026-12-27)
 
-Header version 2 with a dtb field is what this layout (A-only,
-separate recovery, no vendor_boot) normally uses, and what the
-mainline ports of this platform package. Before the candidate is
-used, I confirm it against my backed-up `boot.img` with read-only
-commands on the phone:
+Read-only checks against my backed-up `boot.img`/`vbmeta.img`:
 
 ```
 od -An -tu4 -j 36 -N 12 /sdcard/kernel-backup/boot.img
@@ -46,13 +43,57 @@ dd if=/sdcard/kernel-backup/boot.img bs=1 skip=64 count=512 2>/dev/null; echo
 od -An -tu4 -j 120 -N 4 /sdcard/kernel-backup/vbmeta.img
 ```
 
-The first line prints page size, header version and OS version
-(expected `4096 2 ...`). The second prints the current kernel
-command line, which I compare with the test command line. The
-third prints the vbmeta flags word: `3` means verification and
-verity are disabled, `0` means they are enforced. If the header
-version or page size differ from the candidate, the candidate is
-repacked with the measured values first — it is not used as-is.
+Results: page size `4096`, header version `2` — exactly what the
+candidate already used, so no repack was needed for the header
+layout. The OS version field is `570425771`, which decodes as
+Android 17.0.0 with patch level 2026-11; the candidate originally
+carried `0` there and was repacked with the measured value, which
+is the only header change (same size, new hash above).
+
+The stock command line is:
+
+```
+console=ttyMSM0,115200n8 earlycon=msm_geni_serial,0x880000
+androidboot.hardware=qcom androidboot.console=ttyMSM0
+service_locator.enable=1 kpti=off
+BOARD_KERNEL_CMDLINE += lpm_levels.sleep_disabled=1 loop.max_part=7
+```
+
+(the literal `BOARD_KERNEL_CMDLINE +=` text is in the shipped
+image). Piece by piece against the mainline tree, none of it is
+adopted into the test command line:
+
+- `console=ttyMSM0` / `earlycon=msm_geni_serial,0x880000`: the
+  debug-UART serial engine runs in SPI mode on this board — the
+  device tree deletes `stdout-path` and disables `uart8` for
+  exactly that reason — so there is no usable serial console to
+  point at, and the downstream earlycon name does not exist in
+  mainline. The panel framebuffer console (`console=tty0`) is
+  the only console, by design. An earlier candidate carried a
+  bare `earlycon`, which is a no-op without `stdout-path`; it was
+  removed in the same repack rather than left as decoration.
+- `androidboot.*` and `service_locator.enable=1`: Android/downstream
+  parameters the mainline kernel and the test initramfs ignore.
+- `kpti=off`: valid on mainline arm64, but it is a downstream
+  performance choice, not something this platform needs to boot;
+  the test keeps the mainline default instead of adding a
+  variable.
+- `lpm_levels.sleep_disabled=1`: downstream-only name. Nothing in
+  the test initramfs suspends, so no mainline equivalent is
+  needed to keep the heartbeat running.
+- `loop.max_part=7`: valid mainline, irrelevant to a test that
+  mounts no loop devices.
+
+The vbmeta flags word at offset 120 read back as `50331648`
+through a little-endian `od`; vbmeta fields are big-endian, so
+the stored bytes are `00 00 00 03` and the flags value is `3`:
+hashtree disabled (1) and verification disabled (2). That is the
+top-level `vbmeta` partition only — `vbmeta_system` and
+`vbmeta_vendor` were backed up but their flags were not read.
+For a temporary fastboot boot on an unlocked bootloader this
+changes nothing about the method, but it is now a measured fact
+instead of an assumption: verified boot is not enforcing on this
+install.
 
 ## Method: temporary boot, with the dtbo problem named
 
@@ -131,8 +172,9 @@ config, so the screen is the only channel, by design.
 
 - Backup gate not fully passed, including the off-phone copy and
   matching hashes: no test.
-- Header version/page size on my `boot.img` differ from the
-  candidate and it has not been repacked: no test.
+- The candidate on disk does not match the recorded size and
+  SHA-256 above (it was repacked without updating this page):
+  no test.
 - The bootloader refuses the temporary image: stop, record the
   error, do not flash instead without a new decision.
 - Anything unexpected is written or any partition other than the
