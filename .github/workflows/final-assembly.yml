@@ -139,7 +139,7 @@ jobs:
       - name: Partial sync (HAL-source project list)
         run: |
           cd aosp
-          repo sync -c --no-tags --no-clone-bundle --retry-fetches=5 -j"$(nproc)" \
+          repo sync -c --no-tags --no-clone-bundle -j"$(nproc)" \
             LineageOS/android_build LineageOS/android_build_soong \
             platform/build/blueprint platform/prebuilts/build-tools \
             platform/prebuilts/clang/host/linux-x86 \
