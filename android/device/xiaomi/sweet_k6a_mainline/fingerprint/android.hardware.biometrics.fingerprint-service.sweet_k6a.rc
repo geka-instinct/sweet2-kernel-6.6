@@ -1,0 +1,7 @@
+# Skeleton only: service not built, kernel fingerprint node
+# disabled, /dev/fpc_tee does not exist yet on this tree.
+service vendor.fingerprint-sweet_k6a /vendor/bin/hw/android.hardware.biometrics.fingerprint-service.sweet_k6a
+    class hal
+    user system
+    group system input
+    disabled

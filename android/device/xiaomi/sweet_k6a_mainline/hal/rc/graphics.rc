@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# graphics: stock measured = composer service 2.4; mapper 3.0/4.0 (not composer)
+# allocator@4.0 minigbm + Mesa in device.mk; panel lighting unproven
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_graphics_skeleton /vendor/bin/hw/android.hardware.graphics.composer@2.4-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

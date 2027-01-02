@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# bluetooth: stock measured = HIDL @1.0 IBluetoothHci/default (cherokee, apbtfw11.tlv+apnv11.bin)
+# wcn3990 node supplies measured; modern DTS BT node missing
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_bluetooth_skeleton /vendor/bin/hw/TODO-bluetooth-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

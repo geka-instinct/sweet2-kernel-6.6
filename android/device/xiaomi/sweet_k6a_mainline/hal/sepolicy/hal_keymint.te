@@ -1,0 +1,8 @@
+# SKELETON - NOT BUILT, NO RULES. keymint: stock measured = NOT stock: keymaster 4.1 measured; keymint (AIDL) unmeasured/absent on stock
+# do not rename to keymint without a keymint implementation; TEE-bound
+# Intentionally comment-only: inventing allow rules without a built
+# HAL and audit denials would be fake enforcing progress. Current
+# skeleton boots permissive (sibling pattern); enforcing gap is
+# documented in docs/selinux-enforcing-gap.md. Real domain, file/
+# property/hwservice contexts come from the sibling tree + denials
+# measured on device, per HAL, in that order.

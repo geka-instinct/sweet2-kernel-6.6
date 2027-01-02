@@ -1,0 +1,152 @@
+diff -ruN a/drivers/power/supply/bq25980_charger.c b/drivers/power/supply/bq25980_charger.c
+--- a/drivers/power/supply/bq25980_charger.c	2026-12-28 09:15:17.544106758 +0000
++++ b/drivers/power/supply/bq25980_charger.c	2026-12-28 09:15:17.550600855 +0000
+@@ -14,6 +14,7 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/moduleparam.h>
++#include <linux/pm_wakeirq.h>
+ #include <linux/slab.h>
+ 
+ #include "bq25980_charger.h"
+@@ -75,6 +76,13 @@
+ 	int batocp_max;
+ 	int batocp_step;
+ 	int batocp_offset;
++
++	/* Watchdog layout differs per family: register, timer
++	 * field mask, disable bit and the four timer values. */
++	u8 watchdog_reg;
++	u8 watchdog_mask;
++	u8 watchdog_dis;
++	const int *watchdog_time;
+ };
+ 
+ struct bq25980_init_data {
+@@ -271,8 +279,20 @@
+ 	{BQ25980_CHRGR_CTRL_6, 0x0},
+ };
+ 
+-static int bq25980_watchdog_time[BQ25980_NUM_WD_VAL] = {5000, 10000, 50000,
+-							300000};
++static const int bq25980_watchdog_time[BQ25980_NUM_WD_VAL] = {5000, 10000,
++							      50000, 300000};
++
++/* BQ25970 watchdog, from Xiaomi's published bq25970_reg.h
++ * (sweet_k6a-r-oss): REG_0B, timer field bits[1:0]
++ * (0.5/1/5/30 s), disable bit 2. The vendor driver disables
++ * the watchdog outright (bq2597x_enable_wdt(bq, false)); the
++ * default here matches, since nothing pets it and a suspend
++ * longer than the timeout would expire it. */
++#define BQ25970_WATCHDOG_REG	0x0B
++#define BQ25970_WATCHDOG_MASK	GENMASK(1, 0)
++#define BQ25970_WATCHDOG_DIS	BIT(2)
++static const int bq25970_watchdog_time[BQ25980_NUM_WD_VAL] = {500, 1000,
++							      5000, 30000};
+ 
+ static int bq25980_get_input_curr_lim(struct bq25980_device *bq)
+ {
+@@ -965,6 +985,10 @@
+ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 	[BQ25980] = {
+ 		.model_id = BQ25980,
++		.watchdog_reg = BQ25980_CHRGR_CTRL_3,
++		.watchdog_mask = BQ25980_WATCHDOG_MASK,
++		.watchdog_dis = BQ25980_WATCHDOG_DIS,
++		.watchdog_time = bq25980_watchdog_time,
+ 		.regmap_config = &bq25980_regmap_config,
+ 
+ 		.busocp_def = BQ25980_BUSOCP_DFLT_uA,
+@@ -998,6 +1022,10 @@
+ 
+ 	[BQ25975] = {
+ 		.model_id = BQ25975,
++		.watchdog_reg = BQ25980_CHRGR_CTRL_3,
++		.watchdog_mask = BQ25980_WATCHDOG_MASK,
++		.watchdog_dis = BQ25980_WATCHDOG_DIS,
++		.watchdog_time = bq25980_watchdog_time,
+ 		.regmap_config = &bq25975_regmap_config,
+ 
+ 		.busocp_def = BQ25975_BUSOCP_DFLT_uA,
+@@ -1031,6 +1059,10 @@
+ 
+ 	[BQ25960] = {
+ 		.model_id = BQ25960,
++		.watchdog_reg = BQ25980_CHRGR_CTRL_3,
++		.watchdog_mask = BQ25980_WATCHDOG_MASK,
++		.watchdog_dis = BQ25980_WATCHDOG_DIS,
++		.watchdog_time = bq25980_watchdog_time,
+ 		.regmap_config = &bq25960_regmap_config,
+ 
+ 		.busocp_def = BQ25960_BUSOCP_DFLT_uA,
+@@ -1071,6 +1103,10 @@
+ 	 * for first enablement: 2 A bus / 4 A battery. */
+ 	[BQ25970] = {
+ 		.model_id = BQ25970,
++		.watchdog_reg = BQ25970_WATCHDOG_REG,
++		.watchdog_mask = BQ25970_WATCHDOG_MASK,
++		.watchdog_dis = BQ25970_WATCHDOG_DIS,
++		.watchdog_time = bq25970_watchdog_time,
+ 		.regmap_config = &bq25975_regmap_config,
+ 
+ 		.busocp_def = 2000000,
+@@ -1130,29 +1166,32 @@
+ static int bq25980_hw_init(struct bq25980_device *bq)
+ {
+ 	struct power_supply_battery_info *bat_info;
+-	int wd_reg_val = BQ25980_WATCHDOG_DIS;
+-	int wd_max_val = BQ25980_NUM_WD_VAL - 1;
++	const struct bq25980_chip_info *info = bq->chip_info;
++	int wd_reg_val = info->watchdog_dis;
+ 	int ret = 0;
+ 	int curr_val;
+ 	int volt_val;
+ 	int i;
+ 
++	/* 0 disables the watchdog (binding contract). The old
++	 * code wrote the unshifted timer index through a mask
++	 * that excluded the disable bit, so the field was always
++	 * written 0 and the disable bit was never written at
++	 * all; on BQ25970 it also hit the wrong register. */
+ 	if (bq->watchdog_timer) {
+-		if (bq->watchdog_timer >= bq25980_watchdog_time[wd_max_val])
+-			wd_reg_val = wd_max_val;
+-		else {
+-			for (i = 0; i < wd_max_val; i++) {
+-				if (bq->watchdog_timer > bq25980_watchdog_time[i] &&
+-				    bq->watchdog_timer < bq25980_watchdog_time[i + 1]) {
+-					wd_reg_val = i;
+-					break;
+-				}
++		wd_reg_val = (BQ25980_NUM_WD_VAL - 1) <<
++			     __ffs(info->watchdog_mask);
++		for (i = 0; i < BQ25980_NUM_WD_VAL; i++) {
++			if (bq->watchdog_timer <= info->watchdog_time[i]) {
++				wd_reg_val = i << __ffs(info->watchdog_mask);
++				break;
+ 			}
+ 		}
+ 	}
+ 
+-	ret = regmap_update_bits(bq->regmap, BQ25980_CHRGR_CTRL_3,
+-				 BQ25980_WATCHDOG_MASK, wd_reg_val);
++	ret = regmap_update_bits(bq->regmap, info->watchdog_reg,
++				 info->watchdog_mask | info->watchdog_dis,
++				 wd_reg_val);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1305,6 +1344,13 @@
+ 						dev_name(&client->dev), bq);
+ 		if (ret)
+ 			return ret;
++
++		/* Pump alert (fault/plug state) must wake the AP
++		 * from suspend, same as the SMB2 main charger. */
++		devm_device_init_wakeup(dev);
++		ret = devm_pm_set_wake_irq(dev, client->irq);
++		if (ret)
++			return ret;
+ 	}
+ 
+ 	ret = bq25980_hw_init(bq);

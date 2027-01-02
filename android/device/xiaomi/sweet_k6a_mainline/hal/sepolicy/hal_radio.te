@@ -1,0 +1,7 @@
+# SKELETON - NOT BUILT, NO RULES. radio: stock measured = radio @1.5 IRadio/slot1+slot2, @1.2 ISap/slot1+slot2, radio.config @1.1, DSDS qcrild+qcrild2 (was wrongly 1.0/default); modem/EFS never touched
+# Intentionally comment-only: inventing allow rules without a built
+# HAL and audit denials would be fake enforcing progress. Current
+# skeleton boots permissive (sibling pattern); enforcing gap is
+# documented in docs/selinux-enforcing-gap.md. Real domain, file/
+# property/hwservice contexts come from the sibling tree + denials
+# measured on device, per HAL, in that order.

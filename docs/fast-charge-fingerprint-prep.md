@@ -499,3 +499,217 @@ writable interface (read 2026-12-27, not assumed):
 Not done: the service itself (needs the Android tree),
 SELinux domain for its sysfs writes, and any on-device
 current measurement. Nothing pushed or flashed.
+
+## Fingerprint supply measurement prep (2026-12-28, local, unpushed)
+
+Re-read the stock regulator tree to narrow the vdd candidates
+before asking for the running-system measurement. Stock
+`fingerprint_fpc` still names no supply, so the rail is
+always-on from Linux's point of view. LDOs on my unit whose
+range can reach a fingerprint-class 3.3 V rail, measured from
+the stock tree: `pm6150_l19` (2.944-3.304 V),
+`pm6150l_l9` (2.950-3.312 V), `pm6150l_l10` (3.200-3.312 V),
+`pm6150l_l11` (2.950-3.400 V), plus fixed 3.200 V
+`pm6150l_l7`. None is recorded as the fingerprint rail; that
+would be invention. Measurement that settles it, read-only:
+
+```
+cat /sys/kernel/debug/regulator/regulator_summary
+ls /sys/class/regulator/
+for r in /sys/class/regulator/regulator.*; do echo "$r $(cat $r/name) $(cat $r/microvolts) $(cat $r/state)"; done
+```
+
+The rail that is enabled at 3.2-3.3 V with no named Linux
+consumer matching another device is the candidate; cross-check
+by toggling nothing and comparing before/after one unlock.
+Until that returns, the node stays disabled and no supply is
+written as fact.
+
+### Regulator measurement cross-check (2026-12-28, local, unpushed)
+
+Running-system list returned (debugfs summary empty, sysfs
+used). Enabled ~3.3 V rails: `pm6150l_l7` 3.200 V,
+`pm6150l_l10` 3.312 V, `pm6150l_bob` 3.296 V; `pm6150_l18`
+3.000 V enabled. Cross-checking each rail's phandle
+consumers in the stock tree: l7 feeds touch (`vtouch`/`vdd`),
+l10 feeds Bluetooth PA, bob feeds mic bias and several
+`vin` inputs, l18 feeds `vdda-3p3`. Every enabled candidate
+already has named non-fingerprint consumers, so none can be
+claimed as the fingerprint rail. The disabled candidates:
+`pm6150l_l9` and `pm6150_l19` have generic `vdd`/`vcc`
+consumers, `pm6150l_l11` has no consumer in the tree at
+all. That leaves two honest possibilities: the sensor
+shares an always-on rail owned by another consumer, or its
+rail (l11 being the only consumer-less candidate) is only
+enabled around authentication by the secure world, invisible
+in an idle snapshot. Next exact measurement, read-only,
+state+users before and right after one fingerprint unlock:
+
+```
+for r in /sys/class/regulator/regulator.*; do n=$(cat $r/name); case $n in pm6150l_l7|pm6150l_l9|pm6150l_l10|pm6150l_l11|pm6150_l19) echo "$n $(cat $r/state) $(cat $r/microvolts) users=$(cat $r/num_users)"; esac; done
+```
+
+A rail that flips enabled or gains a user across the unlock
+is the candidate; if nothing flips, the rail is shared
+always-on and the node keeps no supply. Until then the
+node stays disabled and no supply is written as fact.
+
+### Before/after unlock measurement (2026-12-28, local, unpushed)
+
+Measured on my unit, same read-only command before and right
+after a fingerprint unlock, twice after: identical every time.
+
+```
+pm6150_l19  enabled  2950000 users=1
+pm6150l_l7  enabled  3200000 users=1
+pm6150l_l9  disabled 2950000 users=0
+pm6150l_l10 enabled  3312000 users=2
+pm6150l_l11 disabled 2950000 users=0
+```
+
+No rail flips enabled and no user count changes across the
+unlock. In particular `pm6150l_l11`, the only consumer-less
+candidate, stays disabled with zero users, so the secure
+world is not visibly switching a dedicated Linux regulator
+around authentication. Conclusion, as far as this measurement
+reaches: the sensor shares an always-on rail owned by another
+consumer (or a rail Linux does not model at all), consistent
+with the stock node naming no supply. No supply is written
+into the DTS as fact, and the fingerprint node stays
+`status = "disabled"` until the HAL/TA path and a real
+enroll-and-unlock test; inventing a `vdd-supply` here would
+describe a switch that measurement says does not happen.
+
+## Fingerprint HAL skeleton (2026-12-28, local, unpushed)
+
+The Android side now exists as a skeleton in the local device
+tree (`sweet2-android-device/device/xiaomi/sweet_k6a_mainline/
+fingerprint/`, ~990 lines), designed against the AIDL
+`android.hardware.biometrics.fingerprint` surface and the TEE
+shape already measured: side FPC sensor, `fpcswt` TA,
+cmnlib64 loaded by UEFI, shared always-on supply, kernel node
+still disabled, qseecom app-start functions implemented.
+
+Layers: `TeeTransport` (the `/dev/fpc_tee` shape from the
+published series -- POWER/RESET/CMD/IRQ_CLEAR, magic 0xBB,
+64-byte TA messages, poll/read irq -- as an honest `-ENOSYS`
+stub, because the ioctl numbers/structs and the `fpcswt` TA
+command protocol are both unknown here and neither is
+invented); `Session`, an Android-free enroll/authenticate
+state machine mirroring `ISession`/`ISessionCallback`;
+`FingerprintHal` for `getSensorProps`/`createSession`; a
+guarded, uncompiled AIDL binding sketch; `Android.bp`/init
+rc (service disabled)/VINTF fragment as packaging sketches
+with unverified library names. `device.mk` carries the
+package line commented out.
+
+Completeness against the AIDL interface is tabulated in the
+skeleton's README. The short version: every base `ISession`
+method exists, and the honesty rules are structural --
+challenges come from the TA or the call errors (none invented
+locally), enroll rejects a HAT whose challenge this session
+never issued, the power/reset/command/irq sequence checks
+every step, cancellation ends in `onError(CANCELED)`,
+enumerate/remove/authenticator-id/reset-lockout error instead
+of claiming empty/removed/zero/cleared, pointer callbacks are
+the AIDL-mandated no-ops for a non-under-display sensor, and
+`getSensorProps` returns an empty list while sensor type,
+strength and max-enrollments are unmeasured, so the framework
+sees no sensor rather than a fabricated STRONG one. Newer
+`enrollWithContext`/`authenticateWithContext` delegate to
+enroll/authenticate in the binding layer once the tree's
+interface version is known. With today's transport the only
+callbacks the core can emit are `onError`,
+`onChallengeRevoked` and `onSessionClosed`.
+
+Build check, local only (no Android tree on this
+workstation): the Android-free core plus host test compiles
+clean with `g++ -std=c++17 -Wall -Wextra -Werror` and the
+test passes 8/8, asserting zero success callbacks across
+every operation on the real ENOSYS transport, unissued-HAT
+rejection, mock transport still unable to fake success,
+cancel-mid-command, silent pointer callbacks, revoke-always-
+notifies, closed-session rejection, and withheld props with
+single-session enforcement. The AIDL binding and `Android.bp`
+are uncompiled sketches, stated as such.
+
+Remaining, in order: real `/dev/fpc_tee` driver + uapi
+header; the `fpcswt` TA protocol (published FPC-over-QSEE
+HAL research first -- command ids, enroll/auth formats,
+template storage, HAT signing, lockout persistence);
+SensorProps measured from the stock HAL; in-tree binding +
+SELinux domain + fpdata storage; then device proof -- enroll,
+unlock, wrong finger rejected. Nothing pushed, nothing
+flashed, no finger has enrolled.
+
+## Fingerprint HAL protocol facts from the extracted HAL (2026-12-28, local)
+
+Sandboxed strings/symbols only on the extracted vendor HAL
+`fingerprint.fpc.sm6150.so` (299,625 bytes, AArch64); no
+proprietary code copied, no disassembly-derived constants.
+What this settles, and what it does not:
+
+- TA name confirmed again from the binary itself: the only
+  TA-set string is `fpcswt` (exactly one occurrence; no
+  `fpcswe`/`fpctuc`/`fsswe`), with firmware search paths
+  `/vendor/firmware_mnt/image` and `/vendor/firmware`. The
+  three extracted split sets stay local and unjoined.
+- Transport is userspace QSEECom, not a kernel CMD ioctl, in
+  the stock stack: the HAL links `libQSEEComAPI.so` and
+  `libion.so` and imports exactly `QSEECom_start_app`,
+  `QSEECom_shutdown_app`, `QSEECom_send_cmd` and
+  `QSEECom_send_modified_cmd`, plus `ion_open`/`ion_alloc_fd`/
+  `ion_close` for the shared buffer. Its own layering is
+  exported by name: `fpc_tac_open/release/alloc_shared/
+  free_shared/transfer` under `fpc_tee_*` operations. So the
+  stock HAL loads the TA itself and passes commands through
+  an ION shared buffer; the `/dev/fpc_tee` shape in our
+  skeleton is the published-series design choice, not how
+  stock does it. Either shape still needs the TA protocol.
+- The operation surface is measurable by name (150 exported
+  `fpc_*` symbols): enrol flow `fpc_tee_get_enrol_challenge`
+  -> `fpc_tee_authorize_enrol` -> `fpc_tee_begin_enrol` ->
+  `fpc_tee_enrol` (samples_remaining) -> `fpc_tee_end_enrol`;
+  auth `fpc_tee_set_auth_challenge` / `fpc_tee_identify` /
+  `fpc_tee_get_auth_result` / `fpc_tee_update_template`;
+  template DB host-side: `fpc_tee_load_template_db(_host)`,
+  `fpc_tee_store_template_db(_host)`, `fpc_tee_load_empty_db`,
+  `fpc_tee_delete_template`, `fpc_tee_get_finger_ids`,
+  `fpc_tee_get_template_db_id`, `fpc_tee_set_gid`, with
+  on-host storage strings `/data/fpc_tpl/` + `/user.db` and
+  `fpc_tac_load_user_db` -- templates live in a host file the
+  TA loads/stores, not only inside the TA. Also
+  `fpc_tee_get_max_number_of_templates`,
+  `fpc_tee_get_authenticator_id` path via
+  `fpc_get_authenticator_id`, `fpc_tee_init_hw_auth`,
+  `fpc_tee_set_token_validation_enable`, and FIDO variants
+  (`fpc_tee_fido_auth_*`). Error/status vocabulary is named
+  (`FPC_ERROR_TOO_MANY_FAILED_ATTEMPTS`,
+  `FPC_STATUS_ENROLL_*`, `FPC_ERROR_TEMPLATE_CORRUPTED`, ...).
+- IRQ is a sysfs node polled from userspace in stock
+  (`fpc_irq_init/wait/status`, `fpc_sysfs_path_by_attr`,
+  poll/revents log strings, `wakeup_enable`), consistent
+  with the secure world owning the sensor bus and Linux
+  only exposing the interrupt. Navigation/sense-touch/
+  engineering/sensortest extensions exist
+  (`com.fingerprints.extension@1.0`, `fpc_tee_nav_*`,
+  `/dev/uinput` for navigation events) and are out of scope
+  for enroll/unlock. A debug dump filename template carries
+  `fpc1542_C160`, a weak sensor-family hint only -- not a
+  measured sensor identity, and the stock compatible stays
+  `fpc,fpc1020`.
+- Numeric TA command IDs and message layouts are NOT in
+  strings or symbols: no `FPC_TA_*` command table exists in
+  the binary's strings (only two sensortest self-test names),
+  so command IDs remain unknown and none are invented here.
+  Getting them needs a published FPC-over-QSEE protocol
+  source or observation of our own running HAL, exactly as
+  before.
+
+Skeleton update from this: `TeeTransport.h` and the HAL
+README now record the measured stock shape (userspace
+QSEECom + ION, host template DB, sysfs IRQ) next to the
+kernel-shape design, and the operation names above as the
+protocol surface to implement. No transport code changed:
+it still returns `-ENOSYS`, because names are not a
+protocol. Nothing pushed, nothing flashed.

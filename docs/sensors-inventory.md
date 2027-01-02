@@ -63,3 +63,35 @@ audited). Missing: extraction itself, userspace services, sensor HAL —
 the same Android-tree input gating other HALs, not a kernel driver gap.
 Success proof is the same 42-sensor list (physical four at minimum with
 correct rates) on the new system vs stock, not a driver probing.
+
+## Extracted configs read (2026-12-28, local, unpushed)
+
+Extraction landed: 36 JSONs (8 physical/platform + power,
+28 `sns_*` algorithm configs) plus `sns_reg_config`, all
+local only. Reading them corrects one line above: bus
+wiring is not described on the AP side, but the SSC platform
+configs DO describe it on the DSP side — bus type/instance,
+slave address, bus speed, IRQ. That is DSP bus numbering,
+not AP QUP mapping, so it does not by itself enable AP IIO
+nodes; the SSC path above stands.
+
+Physical chips (bus_type 0=I2C, 1=SPI per SSC convention;
+slave_config is decimal, shown hex):
+
+| Chip | Functions | Bus | Addr/CS | Speed | IRQ (DRI) | Notes |
+|---|---|---|---|---|---|---|
+| ICM-4x6xx | accel, gyro, motion-detect, freefall, temp | SPI inst 3 | CS 0 | max 9.6 MHz | 87, accel/gyro/md/freefall DRI | orient x=-y y=+x z=+z; identity fac_cal |
+| BU27030 | ambient light | I2C inst 1 | 0x38 | 400 kHz | 120 (is_dri=0) | fac bias 1182.0, lux coefficients present |
+| QMC6308 | magnetometer | I2C inst 1 | 0x2c | 400 kHz | none (is_dri=0, polled) | orient x=+x y=-y z=-z; non-identity corr matrix = real factory cal; SWEET-only config |
+| SX932x | SAR proximity (+temp) | I2C inst 5 | 0x28 | 400 kHz | 89 (is_dri=0) | 4 channels, threshold 51.0 each, full register map in config; SWEET-only config |
+
+All four: single `sensor_vddio` rail. `sm7150_power_0.json`
+carries SSC island/GPIO sleep states. The 28 `sns_*` files
+are the virtual-sensor algorithms (amd, aod, gestures,
+pedometer, rotv/geomag_rv, sar_algo 0+1, tilt family, …)
+matching the ~38 virtual entries in dumpsys.
+
+Rates: the JSONs carry NO output-data-rate fields (only bus
+speeds). The only measured rates remain the dumpsys ones
+above (accel 400 Hz max, mag 100 Hz); gyro/light/SAR rates
+are still unmeasured. No rate is claimed from config.

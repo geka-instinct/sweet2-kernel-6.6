@@ -8,9 +8,10 @@ below), verifies every expected file is present, records SHA-256
 for each, and -- only with --apply -- builds the local firmware
 tree the modern kernel asks for:
 
-- Remoteproc split images (adsp/cdsp/modem/venus): the .mdt is an
-  ELF32 header whose program headers describe where each .bNN
-  segment belongs. Joining is reconstruction at p_offset, not
+- Remoteproc split images (adsp/cdsp/modem/venus/ipa_fws): the
+  .mdt is an ELF32 header whose program headers describe where
+  each .bNN segment belongs. Joining is reconstruction at
+  p_offset, not
   plain concatenation; the result is one .mbn per processor.
 - QSEE TA sets (fpcswt active; fpcswe/fpctuc/fsswe kept whole):
   copied as-is, never joined -- QSEE app loading takes the split
@@ -34,8 +35,12 @@ from pathlib import Path
 
 # Measured on my unit 2026-12-27 (listings in the docs). Segment
 # counts are discovered from the directory, not assumed; only the
-# set names are fixed here.
-REMOTE_PROC_SETS = ["adsp", "cdsp", "modem", "venus"]
+# set names are fixed here. ipa_fws added 2026-12-28: the split
+# IPA firmware set exists in vendor firmware (five parts plus
+# descriptor, full-info analysis), correcting the earlier
+# "no standalone IPA firmware" reading; it joins to ipa_fws.mbn,
+# the name the DTS IPA node asks for.
+REMOTE_PROC_SETS = ["adsp", "cdsp", "modem", "venus", "ipa_fws"]
 TA_SETS = ["fpcswt", "fpcswe", "fpctuc", "fsswe", "cmnlib", "cmnlib64"]
 LOOSE_FILES = [
     "wlanmdsp.mbn",

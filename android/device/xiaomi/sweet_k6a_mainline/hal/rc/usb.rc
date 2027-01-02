@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# usb: stock measured = 1.3 dual-role
+# DWC3 built in; gadget configfs uevent patch still needed
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_usb_skeleton /vendor/bin/hw/android.hardware.usb@1.3-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

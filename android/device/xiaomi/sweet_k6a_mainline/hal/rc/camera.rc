@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# camera: stock measured = provider @2.4 ICameraProvider/legacy/0 (instance was wrongly default)
+# 5 sensors measured; no open provider; skeleton only, streaming unproven
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_camera_skeleton /vendor/bin/hw/android.hardware.camera.provider@2.4-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

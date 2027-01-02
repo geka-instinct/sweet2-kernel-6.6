@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# sensors: stock measured = 1.0
+# 42 hw + 8 sw measured; device.mk targets 2.1 multihal vs stock 1.0
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_sensors_skeleton /vendor/bin/hw/android.hardware.sensors@2.1-service.multihal
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

@@ -39,3 +39,10 @@ Nothing here changed tonight except the numbers being re-measured:
 137 GB free, not 138, and the partial-clone saving quantified at
 about 30%, which does not close the gap. The gate is storage and
 RAM, named, not effort.
+
+## Update 2026-12-28: HAL audit + sized partial route
+See docs/android-hals-skeleton-audit.md. Re-measured 138 GB free.
+HAL-source-only partial sync (exact project list there) estimates
+36-72 GB disk total: fits disk, RAM 7.8 GB remains the wall.
+Sibling-environment HAL-only build remains smallest input.
+No sync started.

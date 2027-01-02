@@ -1,0 +1,24 @@
+# Device node permissions for the mainline graphics path.
+# Downstream /dev/kgsl-3d0 and /dev/ion do not exist on the modern
+# kernel; Mesa freedreno/minigbm use DRM + dma-heap instead.
+# First observable graphics step: SurfaceFlinger opens the DRM
+# card and render nodes and the boot animation reaches the panel.
+/dev/dri/card*        0660 system graphics
+/dev/dri/renderD*     0660 system graphics
+/dev/dma_heap/*       0664 system graphics
+/dev/input/event*     0660 root input
+# TODO: audio (/dev/snd/*), sensors (IIO), wifi (wlan) rules with
+# their HAL skeletons; none guessed before those steps exist.
+# Audio skeleton: mainline ASoC control/pcm nodes for tinyhal.
+/dev/snd/controlC*    0660 system audio
+/dev/snd/pcmC*        0660 system audio
+/dev/snd/timer        0660 system audio
+# Sensors skeleton: IIO devices for the sensors HAL.
+/dev/iio:device*      0660 system system
+/sys/bus/iio/devices/iio:device*/in_*_raw  0660 system system
+# Data branch: rmtfs shared memory, client-id 1 (measured region
+# 0xf4501000, 3 MiB). rmtfs runs as root in this skeleton; the
+# group is for the future enforcing domain. EFS block devices get
+# no rule here: nothing but rmtfs -r may open them, and widening
+# their permissions in ueventd would defeat that.
+/dev/qcom_rmtfs_mem*  0660 root system

@@ -1,0 +1,98 @@
+stock name -> mainline path (from DTS port, measured stock names)
+a615_zap -> qcom/sm7150/xiaomi/sweet_k6a/a615_zap.mbn
+ipa_fws  -> qcom/sm7150/xiaomi/sweet_k6a/ipa_fws.mbn
+adsp     -> qcom/sm7150/xiaomi/sweet_k6a/adsp.mbn
+cdsp     -> qcom/sm7150/xiaomi/sweet_k6a/cdsp.mbn
+modem    -> qcom/sm7150/xiaomi/sweet_k6a/modem.mbn
+venus    -> qcom/sm7150/xiaomi/sweet_k6a/venus.mbn
+npu      -> no node (no mainline driver)
+ath10k calibration variant xiaomi_sweet_k6a: GUESS, unverified
+Firmware itself: extracted from my own device, never in repo.
+Data branch (2026-12-28): ipa_fws is a split set in vendor
+firmware (five parts + descriptor, measured; corrects the
+earlier "no standalone IPA firmware" reading) and joins to
+ipa_fws.mbn like modem/adsp/cdsp/venus -- extract-firmware.py
+now includes it. rmtfs shared memory measured on my unit:
+0xf4501000, 3 MiB, client-id 1 (/dev/qcom_rmtfs_mem1); EFS
+partitions modemst1/modemst2/fsg/fsc are served read-only by
+rmtfs -P -r and are never extracted, mounted or written.
+
+Extraction layout (read-only from my own unit, 2026-12-27 plan):
+  modem.mbn, venus.mbn, ipa_fws.mbn, a615_zap.mbn
+      <- /vendor/firmware_mnt/image/ (modem partition, vfat ro)
+  adsp.mbn, cdsp.mbn
+      <- /vendor/dsp/ (dsp partition, ext4 ro) or firmware_mnt/image
+  bluetooth firmware (crbtfw/crnv class)
+      <- /vendor/bt_firmware/ (bt_firmware partition, vfat ro)
+  Wi-Fi calibration / persist data
+      <- /mnt/vendor/persist/ (read-only use, never written)
+  ACDB audio calibration, sensor registry
+      <- /vendor/etc/acdbdata, /mnt/vendor/persist/sensors (verify by ls)
+Exact filenames on my unit are confirmed by the ls commands in
+docs/full-version-compatibility.md before anything is copied.
+ath10k variant name xiaomi_sweet_k6a follows the sibling convention
+(xiaomi_davinci, xiaomi_surya, xiaomi_sweet in-tree); whether a
+board-2.bin entry with that variant exists is still unverified.
+
+Measured on my unit (2026-12-27 listing, read-only):
+  /vendor/firmware_mnt/image/ (first 40 names only, truncated):
+    adsp.b00..adsp.b26 + adsp.mdt (split ADSP image, not one adsp.mbn)
+    adspr.jsn, adsps.jsn, adspua.jsn (ADSP service configs)
+    bd_f10.bin, bd_f10in.bin, bd_f4cn.bin, bd_f4gl.bin,
+    bd_k6agl.bin, bd_k6ain.bin, bd_k6gl.bin, bd_k6in.bin,
+    bdwlan.102 (WLAN board-data files, see below)
+  /vendor/bt_firmware/: image/ only (contents not listed yet)
+  /vendor/dsp/: adsp/, cdsp/ (contents not listed yet)
+  /mnt/vendor/persist/: alarm audio camera data display fpc goodix
+    hvdcp_opti sensors time vpp (read-only, never written)
+  /vendor/etc/acdbdata/: Forte/, adsp_avs_config.acdb
+
+Wi-Fi board calibration: the bd_*.bin files are per-board/per-region
+WLAN board data. Naming reads as bd_<board><region>: k6a is this
+device (sweet_k6a), k6 the sibling, f4/f10 other boards; gl/in/cn
+are global/India/China region suffixes. My unit is model 2209116AG,
+the global variant, so bd_k6agl.bin is my board file by that naming;
+bd_k6ain.bin is the India variant of the same board and is not mine.
+This identifies the stock source file; it does not by itself prove
+a board-2.bin entry named xiaomi_sweet_k6a exists upstream, so the
+ath10k variant name stays flagged until that entry is checked.
+
+Persist subdirectories by subsystem (read-only calibration/state):
+  audio -> audio calibration, camera -> camera calibration,
+  display -> panel/display calibration, fpc + goodix -> fingerprint
+  (fpc) and Goodix touch/fingerprint state, sensors -> sensor
+  registry/calibration, hvdcp_opti -> fast-charge tuning,
+  alarm/time -> RTC/time state, data/vpp -> vendor data/video
+  post-processing state. None of this is copied or written by this
+  project; extraction, if ever needed, is read-only from my unit.
+
+Measured part 2 (2026-12-27, remainder of the listing):
+  /vendor/firmware_mnt/image/ remainder:
+    bdwlan.* (many WLAN board-data variants), cardapp,
+    cdsp.b00..cdsp.b11 + cdsp.mdt (split CDSP image),
+    cmnlib, cmnlib64 (TrustZone common libs), cpe_9340, eseservi,
+    fpcswe/fpcswt/fpctuc/fsswe (FPC fingerprint trustlets),
+    gfdav/gfpho/gftuc (Goodix fingerprint trustlets),
+    gpeid/gpqese/gptest, haventkn, hdcp1/hdcp2p2/hdcpsrm,
+    mfido, miriskm, mldapta, mlipay, modem.b00..modem.b29 +
+    modem.mdt + modem_pr + modemr.jsn/modemuw.jsn (split modem
+    image + service configs), npu, otrpapp, qdsp6m.qdb,
+    regdb.bin (WLAN regulatory), rtic.mbn, secauth, securemm,
+    smplap32/smplap64, soter64, venus.b00..venus.b04 + venus.mdt
+    (split video image), vsimapp, widevine.mbn, wlanmdsp.mbn.
+    So modem/venus/cdsp/adsp are split .bNN+.mdt images on this
+    unit, not single .mbn files; mainline extraction must
+    reassemble or point the loader at the split set as the
+    sibling convention does. Fingerprint trustlets exist for both
+    FPC and Goodix, matching the two-sensor stock tree.
+  /vendor/bt_firmware/image/:
+    apbtfw10.tlv, apbtfw11.tlv, apnv10.bin, apnv11.bin,
+    crbtfw11.tlv, crbtfw20.tlv, crbtfw21.tlv,
+    crnv11.bin, crnv20.bin, crnv21.bin (Bluetooth firmware+NVRAM
+    for several chip revisions; exact one for this unit is
+    picked by the driver at runtime, extraction takes the set).
+  /vendor/dsp/adsp/: audio modules, chre/sensor libraries,
+    fastrpc_shell_0. /vendor/dsp/cdsp/: fastrpc_shell_3 etc.
+  /vendor/etc/acdbdata/Forte/: Bluetooth, Codec, General, Global,
+    Handset, Hdmi, Headset, Speaker calibration + workspace.
+No firmware was copied or published; names only.

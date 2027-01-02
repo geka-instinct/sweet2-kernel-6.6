@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# keymint: stock measured = NOT stock: keymaster 4.1 measured; keymint (AIDL) unmeasured/absent on stock
+# do not rename to keymint without a keymint implementation; TEE-bound
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_keymint_skeleton /vendor/bin/hw/android.hardware.keymaster@4.1-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

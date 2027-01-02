@@ -18,12 +18,16 @@
  *    unknown ID is logged, not rejected)
  *  - hw_params: PLLCTRL3 (0xC3) format word, I2SCTRL (0x04)
  *    sample-rate field, bclk/ws ratio must be 32/48/64
- *  - power: PLLCTRL4 (0xC4) enable-all, SYSCTRL (0x09) PWDN/AMPE
- *  - mute: SYSCTRL AMPE bit
+ *  - power/mute in that source: PLLCTRL4 (0xC4), SYSCTRL
+ *    (0x09) PWDN/AMPE. NOTE the FS1815 .fsm start-up audited
+ *    later uses a different map (PWRCTRL 0x10, SYSCTRL 0x11)
+ *    and that is what power/mute below actually write; the
+ *    0x04/0x06/0xC3 fields (rate, volume, format) still come
+ *    from the fs16xx map and are unproven on FS1815 silicon.
  *  - preset firmware: fs1801_left.preset / fs1801_right.preset,
  *    packed header, version 0x0A01, CRC16 over header fields +
  *    excursion-protection RAM (0x39 int32) + coefficient data.
- *    The preset is requested and validated only.
+ *    (Superseded on my unit by the .fsm container below.)
  *
  * What is deliberately NOT done yet (no honest source on my unit):
  *  - applying preset coefficients / DSP setup to the chip
@@ -33,9 +37,10 @@
  *    applying it without my unit's preset risks the speaker)
  *  - which amp is speaker vs earpiece (unmeasured), supplies
  *    (unmeasured), FS1815 ID value (unmeasured)
- * Until the preset is applied, hw_params still fails with
- * -ENOSYS after programming rate/format, rather than pretending
- * to play. Measured on my unit: fs1815@34/@35 on i2c4, reset
+ * Until clock routing is measured, hw_params still fails with
+ * -ENOSYS (rate/format validated and stored only, applied
+ * after the .fsm tables in DAPM PRE_PMU), rather than
+ * pretending to play. Measured on my unit: fs1815@34/@35 on i2c4, reset
  * gpio64/gpio72, no interrupt. Not Awinic AW882xx.
  *
  * Unit firmware measured 2026-12-27: a single fs1815.fsm
@@ -53,8 +58,17 @@
  * 0x34/0x35, each with spk_info(17), reg_common(18) and
  * reg_scenes(121/99) entries, no EQ/excursion entries.
  * The parser below validates and selects this amp's section
- * only; applying its register tables still needs the vendor
- * start-up sequence audited, so playback stays -ENOSYS.
+ * and, since the vendor start-up sequence was audited
+ * (2026-12-27), applies its reg_common + MUSIC scene tables
+ * in DAPM PRE_PMU. Playback still stays -ENOSYS. Stock
+ * audio XML extracted from my unit (2026-12-28) shows the
+ * speaker/handset backend is the internal codec
+ * (RX_CDC_DMA_RX_0, 96 kHz S24_LE) with a single FSM_Scene
+ * control (speaker 0, handset 15) and analog EAR_RDAC /
+ * AUX_RDAC outputs -- no speaker/handset device uses
+ * PRI_MI2S_RX, so the inherited MI2S link/BCLK is not the
+ * measured amp path. Which address is EAR-fed vs AUX-fed
+ * and the amp clock itself remain unmeasured.
  */
 #include <linux/delay.h>
 #include <linux/firmware.h>
@@ -130,6 +144,15 @@ struct fs16xx {
 	struct regmap *regmap;
 	struct gpio_desc *reset_gpio;
 	unsigned int sysclk;
+	/* hw_params only validates and stores these; the register
+	 * writes happen in DAPM PRE_PMU after the .fsm tables,
+	 * because fsm_apply resets the chip and would wipe any
+	 * rate/format programmed earlier. Playback still returns
+	 * -ENOSYS (clock routing unmeasured), so a failed
+	 * hw_params must not leave half-programmed registers. */
+	unsigned int rate_val;
+	unsigned int pll_val;
+	bool params_valid;
 	u16 addr;
 	bool preset_valid;
 	bool tables_applied;
@@ -167,23 +190,25 @@ static int fs16xx_hw_params(struct snd_pcm_substream *substream,
 			    struct snd_soc_dai *dai)
 {
 	struct fs16xx *fs = snd_soc_component_get_drvdata(dai->component);
-	unsigned int rate_val, ratio;
-	int ret;
+	unsigned int rate_val, pll_val, ratio;
 
+	/* Validate everything (including the bclk/ws ratio the
+	 * vendor checks only after writing registers) before
+	 * storing anything, and write no registers here: the
+	 * DAPM PRE_PMU path applies them after the .fsm tables,
+	 * whose reset sequence would otherwise erase them. */
 	switch (params_format(params)) {
 	case SNDRV_PCM_FORMAT_S16_LE:
-		ret = regmap_write(fs->regmap, FS16XX_PLLCTRL3_REG, 0x04);
+		pll_val = 0x04;
 		break;
 	case SNDRV_PCM_FORMAT_S24_LE:
 	case SNDRV_PCM_FORMAT_S24_3LE:
 	case SNDRV_PCM_FORMAT_S32_LE:
-		ret = regmap_write(fs->regmap, FS16XX_PLLCTRL3_REG, 0x08);
+		pll_val = 0x08;
 		break;
 	default:
 		return -EINVAL;
 	}
-	if (ret)
-		return ret;
 
 	switch (params_rate(params)) {
 	case 8000:	rate_val = 0; break;
@@ -193,22 +218,37 @@ static int fs16xx_hw_params(struct snd_pcm_substream *substream,
 	default:
 		return -EINVAL;
 	}
-	ret = regmap_update_bits(fs->regmap, FS16XX_I2SCTRL_REG,
-				 FS16XX_I2SCTRL_SR_MSK,
-				 rate_val << FS16XX_I2SCTRL_SR_POS);
+
+	if (!fs->sysclk)
+		return -EINVAL;
+	ratio = fs->sysclk / params_rate(params);
+	if (ratio != 32 && ratio != 48 && ratio != 64)
+		return -EINVAL;
+
+	fs->rate_val = rate_val;
+	fs->pll_val = pll_val;
+	fs->params_valid = true;
+
+	/* Stock XML (2026-12-28): speaker/handset run on the
+	 * internal-codec backend RX_CDC_DMA_RX_0 at 96 kHz
+	 * S24_LE with FSM_Scene control, not on PRI_MI2S_RX.
+	 * The amp clock/feed is still unmeasured and no audio
+	 * has been heard: no honest playback yet. */
+	return -ENOSYS;
+}
+
+static int fs16xx_apply_params(struct fs16xx *fs)
+{
+	int ret;
+
+	if (!fs->params_valid)
+		return 0;
+	ret = regmap_write(fs->regmap, FS16XX_PLLCTRL3_REG, fs->pll_val);
 	if (ret)
 		return ret;
-
-	if (fs->sysclk) {
-		ratio = fs->sysclk / params_rate(params);
-		if (ratio != 32 && ratio != 48 && ratio != 64)
-			return -EINVAL;
-	}
-
-	/* DAPM power paths exist now, but clock routing is still
-	 * inherited, not measured, and no audio has been heard:
-	 * no honest playback yet. */
-	return -ENOSYS;
+	return regmap_update_bits(fs->regmap, FS16XX_I2SCTRL_REG,
+				  FS16XX_I2SCTRL_SR_MSK,
+				  fs->rate_val << FS16XX_I2SCTRL_SR_POS);
 }
 
 static int fs16xx_mute(struct snd_soc_dai *dai, int mute, int stream)
@@ -224,14 +264,24 @@ static int fs16xx_set_sysclk(struct snd_soc_dai *dai, int clk_id,
 {
 	struct fs16xx *fs = snd_soc_component_get_drvdata(dai->component);
 
+	/* Slave amp: it consumes BCLK/WS, it never drives them.
+	 * The machine driver now sets this explicitly to the
+	 * same MI2S BCLK it programs on the CPU DAI, instead of
+	 * relying on the probe-time default coinciding with it. */
+	if (dir != SND_SOC_CLOCK_IN || !freq)
+		return -EINVAL;
 	fs->sysclk = freq;
 	return 0;
 }
 
 static int fs16xx_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 {
-	/* Vendor driver: slave mode only. */
+	/* Vendor driver: slave mode only, I2S format. Reject
+	 * anything else instead of silently accepting a format
+	 * the .fsm tables were not audited for. */
 	if ((fmt & SND_SOC_DAIFMT_MASTER_MASK) != SND_SOC_DAIFMT_CBC_CFC)
+		return -EINVAL;
+	if ((fmt & SND_SOC_DAIFMT_FORMAT_MASK) != SND_SOC_DAIFMT_I2S)
 		return -EINVAL;
 	return 0;
 }
@@ -257,9 +307,18 @@ static int fs16xx_dapm_event(struct snd_soc_dapm_widget *w,
 		ret = fs16xx_fsm_apply(fs, fs->addr);
 		if (ret)
 			return ret;
+		/* Rate/format after the tables: fsm_apply resets
+		 * the chip, so programming them in hw_params
+		 * (the vendor order, without a table reset in
+		 * between) would be erased before power-on. */
+		ret = fs16xx_apply_params(fs);
+		if (ret)
+			return ret;
 		return fs16xx_power(fs, true);
 	case SND_SOC_DAPM_POST_PMD:
 		fs16xx_power(fs, false);
+		if (fs->reset_gpio)
+			gpiod_set_value_cansleep(fs->reset_gpio, 0);
 		fs->tables_applied = false;
 		return 0;
 	default:
@@ -272,12 +331,16 @@ static const struct snd_soc_dapm_widget fs16xx_dapm_widgets[] = {
 	SND_SOC_DAPM_PGA_E("Amp", SND_SOC_NOPM, 0, 0, NULL, 0,
 			   fs16xx_dapm_event,
 			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
-	SND_SOC_DAPM_OUTPUT("Speaker"),
+	/* Neutral name: which amp (0x34/0x35) drives the speaker
+	 * and which the earpiece is unmeasured, so neither widget
+	 * may claim "Speaker". The DTS sound-name-prefix
+	 * (Amp34/Amp35) tells the two instances apart. */
+	SND_SOC_DAPM_OUTPUT("Output"),
 };
 
 static const struct snd_soc_dapm_route fs16xx_dapm_routes[] = {
 	{ "Amp", NULL, "AIF" },
-	{ "Speaker", NULL, "Amp" },
+	{ "Output", NULL, "Amp" },
 };
 
 static const struct snd_soc_dai_ops fs16xx_dai_ops = {
@@ -310,7 +373,7 @@ static struct snd_soc_dai_driver fs16xx_dai = {
  * nothing writes it at probe: the fsm tables' own value
  * stands until a measured level replaces the cap. */
 static const struct snd_kcontrol_new fs16xx_controls[] = {
-	SOC_SINGLE("Speaker Volume", FS16XX_AUDIOCTRL_REG, 8, 64, 0),
+	SOC_SINGLE("Playback Volume", FS16XX_AUDIOCTRL_REG, 8, 64, 0),
 };
 
 static const struct snd_soc_component_driver fs16xx_component = {
@@ -342,9 +405,9 @@ static u16 fs16xx_fsm_crc16(const u8 *data, size_t len)
 /* Validate fs1815.fsm as the vendor parser does (hdr.size,
  * CRC16) plus bounds the vendor trusts, then select the
  * dev_list whose addr matches this amp and check its entry
- * index. Nothing is written to the chip here; applying the
- * register tables is a separate, not-yet-audited step, so
- * preset_valid stays false and playback stays -ENOSYS. */
+ * index. Nothing is written to the chip here; the tables
+ * are applied later in DAPM PRE_PMU, and
+ * playback stays -ENOSYS. */
 static void fs16xx_fsm_check(struct fs16xx *fs, u16 addr)
 {
 	const struct firmware *fw;
@@ -398,7 +461,7 @@ static void fs16xx_fsm_check(struct fs16xx *fs, u16 addr)
 				 le16_to_cpu(*(const __le16 *)(fw->data + eoff)));
 		}
 		dev_info(fs->dev,
-			 "fs1815.fsm valid for 0x%02x: project=%.8s customer=%.8s (tables not applied yet)\n",
+			 "fs1815.fsm valid for 0x%02x: project=%.8s customer=%.8s (tables applied at DAPM power-up)\n",
 			 addr, dev->project, dev->customer);
 		release_firmware(fw);
 		return;
@@ -602,7 +665,13 @@ static int fs16xx_probe(struct i2c_client *client)
 		return -ENOMEM;
 	fs->dev = &client->dev;
 	fs->addr = client->addr;
-	fs->sysclk = 1536000; /* vendor SYS_CLK_DEFAULT */
+	/* No sysclk default: the old 1536000 (48000*32) was
+	 * inherited from the sibling/machine driver and the
+	 * stock XML contradicts it (internal-codec backend at
+	 * 96 kHz S24_LE, no MI2S speaker/handset path). Zero
+	 * means unknown; hw_params refuses until a measured
+	 * clock is set explicitly. */
+	fs->sysclk = 0;
 
 	fs->regmap = devm_regmap_init_i2c(client, &fs16xx_regmap_config);
 	if (IS_ERR(fs->regmap))
@@ -615,6 +684,17 @@ static int fs16xx_probe(struct i2c_client *client)
 
 	i2c_set_clientdata(client, fs);
 
+	/* The reset GPIO was requested asserted (OUT_LOW);
+	 * reading the ID while the chip is held in reset can
+	 * only fail or return garbage. Release it the vendor
+	 * way (0 for 10 ms, then 1) before touching the chip,
+	 * then re-assert so an idle card leaves the amp off
+	 * until DAPM PRE_PMU runs the full start-up. */
+	if (fs->reset_gpio) {
+		msleep(10);
+		gpiod_set_value_cansleep(fs->reset_gpio, 1);
+		msleep(1);
+	}
 	ret = regmap_read(fs->regmap, FS1815_ID_REG, &id);
 	if (ret)
 		dev_warn(&client->dev, "ID read failed (%d)\n", ret);
@@ -622,6 +702,8 @@ static int fs16xx_probe(struct i2c_client *client)
 		dev_info(&client->dev,
 			 "fs16xx at 0x%02x ID=0x%04x (FS1815 value unmeasured)\n",
 			 client->addr, id);
+	if (fs->reset_gpio)
+		gpiod_set_value_cansleep(fs->reset_gpio, 0);
 
 	fs16xx_fsm_check(fs, client->addr);
 
@@ -645,5 +727,5 @@ static struct i2c_driver fs16xx_driver = {
 };
 module_i2c_driver(fs16xx_driver);
 
-MODULE_DESCRIPTION("FourSemi FS16xx smart PA (draft, preset not applied)");
+MODULE_DESCRIPTION("FourSemi FS16xx smart PA (draft, playback unproven)");
 MODULE_LICENSE("GPL");

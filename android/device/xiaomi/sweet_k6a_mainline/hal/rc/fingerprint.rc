@@ -1,0 +1,11 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# fingerprint: stock measured = AIDL v4 IFingerprint/default (extracted fragment); FPC1540 + fpcswt; TEE-bound, no open replacement
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_fingerprint_skeleton /vendor/bin/hw/TODO-fingerprint-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

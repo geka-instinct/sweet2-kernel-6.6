@@ -1,0 +1,15 @@
+<!-- Skeleton VINTF fragment. Version 4 measured in extracted stock fragment
+     android.hardware.biometrics.fingerprint-service.xiaomi.xml
+     (was wrongly 3); must also match the AIDL interface
+     version in the real tree; do not ship until the service builds
+     and the kernel node is enabled. -->
+<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.biometrics.fingerprint</name>
+        <version>4</version>
+        <interface>
+            <name>IFingerprint</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</manifest>

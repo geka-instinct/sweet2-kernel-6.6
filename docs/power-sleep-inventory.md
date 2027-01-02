@@ -106,3 +106,126 @@ tree is measured against. Changes nothing.
   Alternative baseline when needed: batterystats
   wake-lock history, already partially captured in
   the doze cycles above.
+
+## Driver suspend/resume audit (2026-12-28, local)
+
+Every board driver checked in the tree for system-sleep
+ops, runtime PM and wakeup marking. Nothing here is
+device-proven; no sleep state has run on my unit.
+
+Config first: `SUSPEND`, `PM_SLEEP`, `PM_AUTOSLEEP`,
+`PM_WAKELOCKS` (limit 100, GC on), `CPU_IDLE` (menu),
+`ARM_PSCI_CPUIDLE` + domain idle, `QCOM_PDC`, RPMH/RPMHPD,
+AOSS QMP, command-db, SMEM — all built in. `PM_RUNTIME`
+is not a symbol on 7.1; runtime PM is always on with
+`CONFIG_PM`. `HIBERNATION` off, matching stock's
+freeze/mem. PSCI `SYSTEM_SUSPEND` is feature-probed at
+runtime, so whether mem really collapses is the
+firmware's answer, not the config's. Idle states in the
+SoC DTS run to cluster AOSS sleep. The suspend symbols
+were only inherited from the platform fragment; they are
+now pinned in `configs/sweet-k6a.config` so a fragment
+change cannot silently demote deep sleep. `PM_DEBUG`
+stays off; turn it (and `PM_SLEEP_DEBUG`) on for the
+first sleep-test build, not for a release.
+
+Per driver:
+
+- **Panel** (ams667yr01): no PM ops of its own, correctly.
+  mdss `SET_SYSTEM_SLEEP_PM_OPS` → KMS suspend →
+  `drm_mode_config_helper_suspend` → panel
+  disable/unprepare (reset asserted, supplies off).
+  Resume re-runs prepare with the measured init.
+- **Touch** (goodix_gtx8): real suspend/resume — IRQ
+  disabled, reset asserted, both regulators off; resume
+  powers on and re-enables the IRQ. No wakeup marking:
+  no double-tap wake, and whether stock enables one on
+  my unit is unmeasured. If resume power-on fails, the
+  IRQ stays disabled (upstream behaviour, noted).
+- **Amps** (fs16xx): no PM ops; DAPM owns power and ASoC
+  core suspend powers the widgets down (`snd_soc_suspend`
+  → DAPM sync → POST_PMD), so an idle or suspended card
+  leaves both amps off. Probe leaves reset asserted.
+- **Charge pumps** (bq25980 family, my BQ25970s): two
+  real defects found and fixed, see below. No system
+  sleep ops needed beyond the wake IRQ; the pumps keep
+  their hardware limits while the AP sleeps.
+- **Wi-Fi** (ath10k SNOC): WoW suspend/resume exists in
+  mac80211, but `ath10k_snoc_hif_suspend` returns
+  `-EPERM` unless the device is wakeup-capable, and
+  nothing marks it so — no `wakeup-source` in any DTS
+  layer, no `device_init_wakeup` in the driver, same on
+  every sm7150 board in tree. Consequence if userspace
+  configures WoWLAN: suspend returns 1, cfg80211
+  disconnects the interface, the system still sleeps but
+  Wi-Fi drops and cannot wake it. Not patched: making
+  hif suspend succeed means `enable_irq_wake` on a GIC
+  SPI (CE2), and whether PDC routes that line to wake
+  the SoC from mem is unmeasured — a "successful" WoW
+  that never wakes is not provably better. Named gap,
+  needs the device or a PDC wake-map measurement.
+- **Bluetooth** (hci_qca, wcn3998): no PM ops, no
+  host-wake GPIO in the DTS node, so BT cannot wake the
+  AP and its sleep state is the firmware's business.
+  Named gap, same measurement class as Wi-Fi.
+- **Fingerprint**: no driver in tree, node disabled, so
+  no wakeup and no suspend path at all. Blocked on the
+  fingerprint branch, not on power.
+- **Camera**: CAMSS has system-sleep ops
+  (`pm_runtime_force_suspend`); the s5khm2 skeleton is
+  runtime-PM only, sensor off when not streaming, and
+  streaming still refuses. A suspend mid-stream is
+  untested by construction.
+- **Remote processors** (ADSP/modem PAS q6v5, glink,
+  IPA): no PM ops and no wakelocks — mainline norm.
+  They negotiate low power with AOSS/RPMH themselves;
+  whether they actually collapse on my unit is exactly
+  the overnight-drain measurement, still owed. Legacy
+  WCNSS PIL/CTRL are `=m` and unused on the modem-WLAN
+  path; the package ships no modules, so they are
+  absent, which is fine only because nothing loads them.
+- **Wakeup sources that do exist**: power key
+  (`pm8941-pwrkey`, wakeup by default), PMIC RTC alarm
+  (`devm_device_init_wakeup`), SMB2 main charger cable
+  IRQ (wakeup + `devm_pm_set_wake_irq`), USB dwc3
+  (`wakeup-source` in the SoC DTS). Modem wake is via
+  the remoteproc/AOSS path, unproven.
+
+### Charge-pump watchdog + wake IRQ fix
+
+The bq25980 driver's watchdog write was broken three
+ways, provable from the code alone: the timer index was
+written unshifted through `GENMASK(4,3)` (always landing
+as field 0), the disable bit `BIT(2)` sat outside that
+mask so "0 disables" (the binding contract) was never
+written, and on my BQ25970 the whole register is wrong —
+vendor `bq25970_reg.h` puts the watchdog in REG_0B,
+timer field bits[1:0] (0.5/1/5/30 s), disable bit 2,
+while the driver wrote 0x10, a fault-status register on
+this chip. Nothing pets the watchdog, and the vendor
+driver disables it outright
+(`bq2597x_enable_wdt(bq, false)`), so an unconfigured
+POR watchdog expiring during a long suspend was a real
+risk to the clamped charge limits. Fix: per-chip
+watchdog register/mask/disable-bit/timer table in
+`chip_info`, shifted field write with the disable bit
+inside the update mask, default still disabled. The
+alert IRQ also had no wakeup marking, unlike the SMB2
+main charger; it now gets `devm_device_init_wakeup` +
+`devm_pm_set_wake_irq`. Known tension left alone: the
+DTS says level-low, the driver requests falling-edge,
+and the handler clears no flags — level would storm.
+Edge wake through PDC is unproven, same class as Wi-Fi.
+`bq25980_charger.o` rebuilt clean and the wake-irq
+symbol verified in the object;
+`patches/bq25980-watchdog-wakeirq.patch` carries the
+delta and was apply-verified against the pre-fix file.
+
+Verdict, plainly: the machinery and most drivers are in
+better shape than feared — panel, touch, amps, camera
+and the PMIC wakeup sources all have real paths. The
+charge pumps had a genuine silent defect and now match
+the vendor's own watchdog policy. Wi-Fi/Bluetooth wake
+and fingerprint wake do not exist yet, and none of this
+is deep sleep proven: that is still an overnight drain
+number on my unit, which no audit can substitute for.

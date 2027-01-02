@@ -1,0 +1,27 @@
+# A-only layout measured from /dev/block/by-name on my unit.
+# Logical partitions inside super measured 2026-12-27 (lpdump):
+# dynamic_partitions=true, group qti_dynamic_partitions,
+# super 9126805504 B, group max 9122611200 B, all readonly ext4.
+# Sizes (512-byte sectors x 512): system 1184624640,
+# vendor 1088413696, product 2571268096, odm 1851392,
+# system_ext 1078075392. Route B builds its own contents for
+# these; the measured layout only fixes names/sizes/filesystems.
+system     /system     ext4 ro,barrier=1 wait,logical,first_stage_mount
+vendor     /vendor     ext4 ro,barrier=1 wait,logical,first_stage_mount
+product    /product    ext4 ro,barrier=1 wait,logical,first_stage_mount
+odm        /odm        ext4 ro,barrier=1 wait,logical,first_stage_mount
+system_ext /system_ext ext4 ro,barrier=1 wait,logical,first_stage_mount
+/dev/block/by-name/boot     /boot     emmc defaults defaults
+/dev/block/by-name/recovery /recovery emmc defaults defaults
+/dev/block/by-name/dtbo     /dtbo     emmc defaults defaults
+/dev/block/by-name/metadata /metadata ext4 wait,check,formattable
+/dev/block/by-name/userdata /data     f2fs wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts
+/dev/block/by-name/persist  /mnt/vendor/persist ext4 ro,barrier=1 wait,check
+# persist: mounted read-only, never written by this project.
+# EFS partitions (modemst1/modemst2/fsg/fsc) deliberately have NO
+# entry here: never mounted, never formatted, served read-only to
+# the modem by rmtfs -P -r only (init.sweet_k6a.rc).
+# Firmware mounts measured on my unit (mounts output 2026-12-27):
+/dev/block/by-name/modem     /vendor/firmware_mnt vfat ro,context=u:object_r:firmware_file:s0,uid=1000,gid=1000,fmask=0337,dmask=0227 wait
+/dev/block/by-name/dsp       /vendor/dsp          ext4 ro,barrier=1 wait
+/dev/block/by-name/bluetooth /vendor/bt_firmware  vfat ro,context=u:object_r:bt_firmware_file:s0,uid=1002,gid=3002,fmask=0337,dmask=0227 wait

@@ -1,0 +1,28 @@
+// Fingerprint HAL skeleton build file. NOT built: no Android tree
+// on this workstation, so library names below follow the usual
+// AIDL HAL pattern and must be verified in-tree before use.
+// The Android-free core (Session/TeeTransport/FingerprintHal) is
+// what host_test.cpp compiles and tests locally.
+cc_binary {
+    name: "android.hardware.biometrics.fingerprint-service.sweet_k6a",
+    relative_install_path: "hw",
+    srcs: [
+        "FingerprintService.cpp",
+        "FingerprintHal.cpp",
+        "Session.cpp",
+        "TeeTransport.cpp",
+    ],
+    cflags: ["-DSWEET2_HAVE_ANDROID_AIDL", "-Wall", "-Werror"],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+        // TODO(in-tree): exact AIDL fingerprint NDK library name
+        // for the tree's interface version.
+        "android.hardware.biometrics.fingerprint-V3-ndk",
+        "android.hardware.biometrics.common-V3-ndk",
+        "android.hardware.keymaster-V4-ndk",
+    ],
+    init_rc: ["android.hardware.biometrics.fingerprint-service.sweet_k6a.rc"],
+    vintf_fragments: ["android.hardware.biometrics.fingerprint-service.sweet_k6a.xml"],
+}

@@ -1,0 +1,2 @@
+# SKELETON - NOT BUILT, comment-only. Binary paths in hal/rc/*.rc
+# get labels only when the binaries exist in a sibling build.

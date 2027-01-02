@@ -1,0 +1,87 @@
+# sweet_k6a device init skeleton.
+#
+# Data branch (2026-12-28, local, NOT device-proven): the modem
+# stack comes up in one explicit order, gated, fail-closed.
+# Nothing here is started by class; every data service is
+# `disabled` and started by name below, so a missing binary or a
+# failed check leaves the modem off instead of half-started.
+#
+# Order, and why:
+#   1. tqftpserv  - serves firmware/service files to coprocessors
+#                   over QRTR; must be listening before MSS boots.
+#   2. rmtfs -P -r - modem remote filesystem over the measured
+#                   rmtfs_mem region (0xf4501000, 3 MiB, client-id 1
+#                   -> /dev/qcom_rmtfs_mem1). -P finds the EFS
+#                   partitions (modemst1/modemst2/fsg/fsc) by GPT
+#                   label; -r serves them READ-ONLY. EFS is never
+#                   mounted (no fstab entry), never written, never
+#                   formatted: corrupting it can permanently lose
+#                   radio calibration/identity.
+#   3. vendor.data_gate (oneshot) - verifies 1+2 are actually
+#                   running, firmware images exist, EFS is present
+#                   and unmounted, then starts the modem remoteproc
+#                   discovered by firmware name (never a guessed
+#                   remoteprocN index). Any failure: modem is not
+#                   started, services are stopped, reason is in
+#                   vendor.data.state. See rootdir/bin script.
+#   4. IPA / QRTR / pd-mapper - NO userspace service, by design:
+#                   CONFIG_QCOM_IPA=y, CONFIG_QRTR=y (name service
+#                   is in-kernel, net/qrtr/ns.c) and
+#                   CONFIG_QCOM_PD_MAPPER=y are built in. Adding
+#                   qrtr-ns/pd-mapper daemons would duplicate the
+#                   kernel side. IPA firmware is the split ipa_fws
+#                   set joined to ipa_fws.mbn (measured present).
+#   5. RIL - absent, named: dual-SIM DSDS with two radio daemons
+#                   is the measured stock requirement; no radio HAL
+#                   exists in this skeleton yet, so no RIL service
+#                   is declared and nothing claims telephony works.
+#
+# MSS remoteproc auto_boot is false in the modern driver, so the
+# gate's explicit start is the only modem start. ADSP/CDSP
+# auto_boot at probe, before init runs: tqftpserv therefore cannot
+# precede them, and their protection-domain ordering is NOT solved
+# by this file (named in docs/remoteproc-services.md).
+#
+# Services run as root in this skeleton only (SELinux permissive
+# sibling pattern). Enforcing needs dedicated domains with
+# block-device/QRTR access; that is a named gap, not done here.
+
+on early-init
+    # firmware symlinks created from own-device extraction layout
+    # (firmware-map.txt); no firmware ships in this tree
+    setprop vendor.data.state not-started
+    setprop vendor.data.ril_state absent-no-hal
+
+on post-fs-data
+    # Explicit order; the gate polls init.svc.* so async start
+    # cannot race the modem start.
+    start vendor.tqftpserv
+    start vendor.rmtfs
+    start vendor.data_gate
+
+on boot
+    setprop ro.boot.selinux permissive
+
+service vendor.tqftpserv /vendor/bin/tqftpserv
+    class late_start
+    user root
+    group root system
+    disabled
+    onrestart setprop vendor.data.state degraded-tqftpserv-restart
+
+service vendor.rmtfs /vendor/bin/rmtfs -P -r
+    class late_start
+    user root
+    group root system
+    disabled
+    # No -s: rmtfs must not start the modem itself; the gate does,
+    # after every check passes. A restart after modem start breaks
+    # the EFS session: say so, never silently restart the modem.
+    onrestart setprop vendor.data.state degraded-rmtfs-restart
+
+service vendor.data_gate /vendor/bin/sweet-k6a-data-gate.sh
+    class late_start
+    user root
+    group root system
+    disabled
+    oneshot

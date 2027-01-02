@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# audio: stock measured = 7.0
+# device.mk targets sibling-pattern 7.1 impl; stock measured 7.0 - mismatch to resolve in sibling tree, not silently
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_audio_skeleton /vendor/bin/hw/android.hardware.audio.service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

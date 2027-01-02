@@ -1,0 +1,8 @@
+# SKELETON - NOT BUILT, NO RULES. health: stock measured = AIDL v5 IHealth/default
+# battery dual-reading contradiction unresolved; no health claim
+# Intentionally comment-only: inventing allow rules without a built
+# HAL and audit denials would be fake enforcing progress. Current
+# skeleton boots permissive (sibling pattern); enforcing gap is
+# documented in docs/selinux-enforcing-gap.md. Real domain, file/
+# property/hwservice contexts come from the sibling tree + denials
+# measured on device, per HAL, in that order.

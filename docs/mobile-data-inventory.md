@@ -102,3 +102,47 @@ stack is Qualcomm RIL 1.0 in dual-SIM DSDS with both SIMs
 loaded. Nothing else is needed from the unit for this
 inventory; the next step is extraction-time confirmation
 that the modem image carries the IPA firmware.
+
+## Correction + data units (2026-12-28, local, unpushed)
+
+- **IPA firmware correction.** The "no standalone IPA firmware"
+  reading above is superseded: the full-info collection found the
+  split `ipa_fws` set in vendor firmware (five parts plus
+  descriptor), and `ipa_fws` is ONLINE among the stock subsystems.
+  The DTS name `ipa_fws.mbn` is therefore the joined output of a
+  real split set, not a placeholder and not carried inside the
+  modem image. `extract-firmware.py` now joins `ipa_fws` with the
+  other split sets (synthetic join tested); extraction itself,
+  with hashes, still happens locally at trial time.
+- **Service units written** in the Android skeleton
+  (`init.sweet_k6a.rc` + `sweet-k6a-data-gate.sh`): tqftpserv,
+  then `rmtfs -P -r` (EFS by GPT label, read-only; measured
+  region 0xf4501000/3 MiB, client-id 1), then a fail-closed gate
+  that verifies both daemons, modem+IPA firmware, the rmtfs
+  device and unmounted EFS before starting the modem remoteproc
+  discovered by firmware name. IPA, QRTR name service and
+  pd-mapper are in-kernel (`CONFIG_QCOM_IPA/QRTR/QCOM_PD_MAPPER=y`)
+  and deliberately have no daemon. RIL is still absent: dual-SIM
+  DSDS, two radio instances, is the named requirement.
+- **Config audit found a silent demotion:** final `.config` had
+  `CONFIG_RMNET=m` (and QRTR_MHI/TUN=m) in a module-less package,
+  so IPA was built in while its MAP mux netdevs would not exist.
+  Fragment now pins RMNET=y, QRTR/QMI-helpers/RMTFS-mem/
+  remoteproc/GLINK=y and QRTR_MHI/TUN=n; `configs/
+  audit-data-config.py` fails any final `.config` that demotes
+  them again. A rebuild is required before any Image is claimed
+  to carry RMNET; the current Image does not.
+- Nothing here is device-proven: no modem start, no registration,
+  no data call has run on the modern kernel.
+
+- **ipa_fws extraction confirmed (2026-12-28, local).** The
+  split set is in hand locally: `ipa_fws.b00`–`b04` +
+  `ipa_fws.mdt` + `ipa_fws.elf` (29,120 B). The mdt header
+  (ELF32, DSP6) declares 5 program segments whose offsets/
+  sizes match the five b-files exactly; every b-file is
+  byte-equal to the corresponding elf slice, and
+  reconstructing the joined image from the split set at the
+  segment offsets reproduces `ipa_fws.elf` byte-for-byte.
+  So the joined `ipa_fws.mbn` the DTS names is mechanically
+  sound. Local only, never published; loading it on the
+  modern kernel is still unproven.

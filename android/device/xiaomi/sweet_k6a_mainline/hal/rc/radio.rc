@@ -1,0 +1,11 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# radio: stock measured = radio @1.5 IRadio/slot1+slot2, @1.2 ISap/slot1+slot2, radio.config @1.1, DSDS qcrild+qcrild2 (was wrongly 1.0/default); modem/EFS never touched
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_radio_skeleton /vendor/bin/hw/TODO-qcrild
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

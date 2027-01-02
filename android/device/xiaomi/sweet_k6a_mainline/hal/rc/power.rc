@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# power: stock measured = AIDL v7 IPower/default
+# charge-pump policy script exists locally
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_power_skeleton /vendor/bin/hw/TODO-power-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

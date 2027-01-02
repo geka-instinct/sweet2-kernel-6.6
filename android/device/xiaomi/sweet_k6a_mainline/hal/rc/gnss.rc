@@ -1,0 +1,11 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# gnss: stock measured = android.hardware.gnss @1.1+@2.1 IGnss/default; 4.0 is vendor.qti.gnss, not declared here
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_gnss_skeleton /vendor/bin/hw/TODO-gnss-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot

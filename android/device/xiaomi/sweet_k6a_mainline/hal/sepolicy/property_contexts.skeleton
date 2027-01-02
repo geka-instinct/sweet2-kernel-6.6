@@ -1,0 +1,3 @@
+# SKELETON - NOT BUILT, comment-only. Radio/sensor/fingerprint
+# props unlabelled = default-deny under enforcing; label from
+# measured getprop in sibling tree, not guessed here.

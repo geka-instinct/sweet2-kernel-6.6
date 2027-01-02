@@ -1,0 +1,12 @@
+# SKELETON - NOT BUILT, NOT INSTALLED, DO NOT SHIP.
+# wifi: stock measured = AIDL v4 IWifi/default (+hostapd v3, supplicant v5); wlan0/p2p0, bd_k6agl.bin
+# ath10k path; board-2 variant unverified
+# Binary below does not exist in this tree. Service is disabled so
+# init would not start it even if copied by mistake. Remove
+# 'disabled' only with a built HAL + manifest + sepolicy together.
+service hal_wifi_skeleton /vendor/bin/hw/TODO-wifi-service
+    class hal
+    user system
+    group system
+    disabled
+    oneshot
