@@ -121,7 +121,7 @@ jobs:
             zip unzip rsync
       - name: Init LineageOS lineage-24.0 + sibling local manifest
         run: |
-          mkdir android && cd android
+          mkdir aosp && cd aosp
           repo init -u https://github.com/LineageOS/android.git \
             -b lineage-24.0 --depth=1 --partial-clone \
             --clone-filter=blob:limit=10M --git-lfs
@@ -138,7 +138,7 @@ jobs:
           XML
       - name: Partial sync (HAL-source project list)
         run: |
-          cd android
+          cd aosp
           repo sync -c --no-tags --no-clone-bundle -j"$(nproc)" \
             LineageOS/android_build LineageOS/android_build_soong \
             platform/build/blueprint platform/prebuilts/build-tools \
@@ -157,15 +157,13 @@ jobs:
           df -h /
       - name: Drop our device folder in (skeleton, unwired HALs stay unwired)
         run: |
-          mkdir -p android/device/xiaomi
-          cp -r android/device/xiaomi/sweet_k6a_mainline /tmp/keep 2>/dev/null || true
-          rm -rf android/device/xiaomi/sweet_k6a_mainline
+          mkdir -p aosp/device/xiaomi
           cp -r "$GITHUB_WORKSPACE/android/device/xiaomi/sweet_k6a_mainline" \
-            android/device/xiaomi/sweet_k6a_mainline
-          ls android/device/xiaomi/sweet_k6a_mainline
+            aosp/device/xiaomi/sweet_k6a_mainline
+          ls aosp/device/xiaomi/sweet_k6a_mainline
       - name: Lunch sibling target and build HAL packages only
         run: |
-          cd android
+          cd aosp
           source build/envsetup.sh
           lunch lineage_davinci_mainline-userdebug
           # HAL module names read from sibling qcom-common optional/
@@ -176,14 +174,14 @@ jobs:
           df -h /
       - name: Collect built HAL outputs
         run: |
-          find android/out/target/product -path '*vendor/bin/hw/*' -type f \
+          find aosp/out/target/product -path '*vendor/bin/hw/*' -type f \
             -name 'android.hardware.*' -ls || true
-          find android/out/target/product -name 'rmtfs' -o -name 'tqftpserv' | head
+          find aosp/out/target/product -name 'rmtfs' -o -name 'tqftpserv' | head
       - uses: actions/upload-artifact@v4
         with:
           name: hal-packages
           path: |
-            android/out/target/product/*/vendor/bin/hw/android.hardware.*
-            android/out/target/product/*/vendor/bin/rmtfs
-            android/out/target/product/*/vendor/bin/tqftpserv
+            aosp/out/target/product/*/vendor/bin/hw/android.hardware.*
+            aosp/out/target/product/*/vendor/bin/rmtfs
+            aosp/out/target/product/*/vendor/bin/tqftpserv
           if-no-files-found: warn
