@@ -164,7 +164,7 @@ jobs:
             platform/prebuilts/go/linux-x86 platform/prebuilts/rust \
             platform/prebuilts/jdk/jdk21 platform/prebuilts/jdk/jdk25 \
             platform/prebuilts/sdk platform/prebuilts/ndk \
-            platform/prebuilts/cmake/linux-x86 platform/prebuilts/siso \
+            platform/prebuilts/cmake/linux-x86 platform/prebuilts/siso
           df -h /
       - name: Drop our device folder in (skeleton, unwired HALs stay unwired)
         run: |
