@@ -129,11 +129,11 @@ jobs:
           cat > .repo/local_manifests/mi7150-mainline.xml <<'XML'
           <?xml version="1.0" encoding="UTF-8"?>
           <manifest>
-            <remote name="github" fetch="https://github.com/" />
-            <project path="device/xiaomi/mi7150-mainline" name="LineageOS/android_device_xiaomi_mi7150-mainline" remote="github" revision="lineage-24.0" clone-depth="1" />
-            <project path="device/mainline/qcom-common" name="LineageOS/android_device_mainline_qcom-common" remote="github" revision="lineage-24.0" clone-depth="1" />
-            <project path="device/mainline/common" name="LineageOS/android_device_mainline_common" remote="github" revision="lineage-24.0" clone-depth="1" />
-            <project path="kernel/mainline/sm7150-mainline" name="sm7150-mainline/linux" remote="github" revision="v7.2" clone-depth="1" />
+            <remote name="sibling" fetch="https://github.com/" />
+            <project path="device/xiaomi/mi7150-mainline" name="LineageOS/android_device_xiaomi_mi7150-mainline" remote="sibling" revision="lineage-24.0" clone-depth="1" />
+            <project path="device/mainline/qcom-common" name="LineageOS/android_device_mainline_qcom-common" remote="sibling" revision="lineage-24.0" clone-depth="1" />
+            <project path="device/mainline/common" name="LineageOS/android_device_mainline_common" remote="sibling" revision="lineage-24.0" clone-depth="1" />
+            <project path="kernel/mainline/sm7150-mainline" name="sm7150-mainline/linux" remote="sibling" revision="v7.2" clone-depth="1" />
           </manifest>
           XML
       - name: Partial sync (HAL-source project list)
