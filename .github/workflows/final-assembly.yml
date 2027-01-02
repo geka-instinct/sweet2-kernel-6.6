@@ -153,7 +153,14 @@ jobs:
             LineageOS/android_device_xiaomi_mi7150-mainline \
             LineageOS/android_device_mainline_qcom-common \
             LineageOS/android_device_mainline_common \
-            sm7150-mainline/linux
+            sm7150-mainline/linux \
+            LineageOS/android_vendor_lineage \
+            LineageOS/android_device_lineage_sepolicy \
+            LineageOS/android_hardware_lineage_interfaces \
+            LineageOS/android_hardware_lineage_compat \
+            LineageOS/android_hardware_qcom-caf_common \
+            platform/system/tools/mkbootimg kernel/prebuilts/build-tools \
+            platform/prebuilts/misc LineageOS/android_prebuilts_tools-lineage
           df -h /
       - name: Drop our device folder in (skeleton, unwired HALs stay unwired)
         run: |
