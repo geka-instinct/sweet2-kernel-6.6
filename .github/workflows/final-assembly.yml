@@ -4,7 +4,7 @@ name: final-assembly
 # probe: measure runner. kernel: sm7150-mainline v7.2 + this repo's
 # sweet-k6a DTS patch + config fragment. android-hal: LineageOS
 # lineage-24.0 partial sync + sibling mi7150-mainline device repos,
-# lunch lineage_davinci_mainline-userdebug, build HAL packages only.
+# lunch lineage_davinci_mainline-cp2a-userdebug, build HAL packages only.
 # Nothing here flashes a phone. No extracted/vendor device files are
 # inputs; artifacts are build outputs only.
 
@@ -172,7 +172,7 @@ jobs:
         run: |
           cd aosp
           source build/envsetup.sh
-          lunch lineage_davinci_mainline-userdebug
+          lunch lineage_davinci_mainline-cp2a-userdebug
           # HAL module names read from sibling qcom-common optional/
           # product.mk files + our device.mk skeleton packages.
           m android.hardware.usb-service.qti \
